@@ -1,43 +1,151 @@
-const http = require("node:http");
-const { Client, GatewayIntentBits } = require("discord.js");
+require("dotenv").config();
+
+const express = require("express");
+const {
+  Client,
+  GatewayIntentBits,
+  EmbedBuilder
+} = require("discord.js");
 
 const token = process.env.DISCORD_BOT_TOKEN;
-const port = process.env.PORT || 3000;
+const port = Number(process.env.PORT || 3000);
+const dashboardUrl = (process.env.DASHBOARD_SYNC_URL || "").replace(/\/+$/, "");
+const syncSecret = process.env.BOT_SYNC_SECRET;
 
 if (!token) {
   console.error("DISCORD_BOT_TOKEN is missing!");
   process.exit(1);
 }
+if (!dashboardUrl || !syncSecret) {
+  console.error("DASHBOARD_SYNC_URL and BOT_SYNC_SECRET must be configured.");
+  process.exit(1);
+}
+
+const app = express();
+app.use(express.json({ limit: "100kb" }));
 
 const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMembers
-  ]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
 });
+let settingsCache = {};
+
+function requireSyncSecret(req, res, next) {
+  const a = Buffer.from(String(req.get("x-bot-sync-secret") || ""));
+  const b = Buffer.from(String(syncSecret));
+  if (a.length !== b.length || !require("node:crypto").timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  next();
+}
+function getSettings(guildId) {
+  return settingsCache[guildId] || {
+    welcomeEnabled: false,
+    welcomeChannelId: "",
+    welcomeMessage: "Welcome {user} to **{server}**! You are member #{count}.",
+    welcomeEmbed: true
+  };
+}
+async function syncSettings() {
+  try {
+    const response = await fetch(dashboardUrl + "/internal/settings", {
+      headers: { "x-bot-sync-secret": syncSecret }
+    });
+    if (!response.ok) throw new Error(`Dashboard settings returned ${response.status}`);
+    const data = await response.json();
+    settingsCache = data && typeof data === "object" ? data : {};
+  } catch (error) {
+    console.error("Settings sync failed:", error.message);
+  }
+}
+function renderMessage(template, guild, userId) {
+  return String(template || "")
+    .replaceAll("{user}", userId ? `<@${userId}>` : "a new member")
+    .replaceAll("{server}", guild.name)
+    .replaceAll("{count}", String(guild.memberCount));
+}
+async function sendWelcome(channel, guild, settings, userId, isTest = false) {
+  const message = renderMessage(settings.welcomeMessage, guild, userId);
+  if (settings.welcomeEmbed) {
+    const embed = new EmbedBuilder()
+      .setColor(0x5865F2)
+      .setTitle(isTest ? "Welcome preview" : "Welcome!")
+      .setDescription(message)
+      .setTimestamp();
+    if (userId) {
+      const member = await guild.members.fetch(userId).catch(() => null);
+      if (member) embed.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
+    }
+    embed.setFooter({ text: guild.name });
+    await channel.send({ embeds: [embed] });
+  } else {
+    await channel.send({ content: message });
+  }
+}
 
 client.once("ready", () => {
   console.log(`Vishnu Rajput Bot online: ${client.user.tag}`);
+  syncSettings();
+  setInterval(syncSettings, 15000);
+});
+client.on("guildMemberAdd", async member => {
+  try {
+    const settings = getSettings(member.guild.id);
+    if (!settings.welcomeEnabled || !settings.welcomeChannelId) return;
+    const channel = await member.guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
+    if (!channel || !channel.isTextBased()) return;
+    await sendWelcome(channel, member.guild, settings, member.id, false);
+  } catch (error) {
+    console.error("Welcome event error:", error);
+  }
+});
+client.on("error", error => console.error("Discord client error:", error));
+
+app.get("/health", (req, res) => {
+  res.json({ status: "online", botReady: client.isReady() });
+});
+app.get("/", (req, res) => res.send("Vishnu Rajput Bot"));
+app.get("/internal/guilds", requireSyncSecret, (req, res) => {
+  res.json({
+    guilds: client.guilds.cache.map(g => ({ id: g.id, name: g.name, icon: g.icon }))
+  });
+});
+app.get("/internal/guilds/:guildId", requireSyncSecret, (req, res) => {
+  const guild = client.guilds.cache.get(req.params.guildId);
+  if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
+  res.json({ id: guild.id, name: guild.name, memberCount: guild.memberCount });
+});
+app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
+  const guild = client.guilds.cache.get(req.params.guildId);
+  if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
+  try {
+    const channels = await guild.channels.fetch();
+    res.json(channels
+      .filter(ch => ch && ch.isTextBased() && ch.guild)
+      .map(ch => ({ id: ch.id, name: ch.name, type: ch.type }))
+      .sort((a, b) => a.name.localeCompare(b.name)));
+  } catch (error) {
+    console.error("Channel fetch error:", error);
+    res.status(500).json({ error: "Could not load channels." });
+  }
+});
+app.post("/internal/guilds/:guildId/test-welcome", requireSyncSecret, async (req, res) => {
+  const guild = client.guilds.cache.get(req.params.guildId);
+  if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
+  try {
+    const settings = req.body && req.body.settings || {};
+    if (!settings.welcomeChannelId) return res.status(400).json({ error: "Choose a welcome channel first." });
+    const channel = await guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
+    if (!channel || !channel.isTextBased()) return res.status(400).json({ error: "Selected channel is unavailable." });
+    await sendWelcome(channel, guild, settings, req.body.userId, true);
+    res.json({ ok: true });
+  } catch (error) {
+    console.error("Test welcome error:", error);
+    res.status(500).json({ error: "Could not send test message. Check bot channel permissions." });
+  }
 });
 
-client.on("error", console.error);
-
+app.listen(port, "0.0.0.0", () => console.log(`Bot API running on port ${port}`));
 client.login(token).catch(error => {
   console.error("Bot login failed:", error);
   process.exit(1);
-});
-
-http.createServer((req, res) => {
-  if (req.url === "/health") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({
-      status: "online",
-      botReady: client.isReady()
-    }));
-  }
-
-  res.writeHead(200);
-  res.end("Vishnu Rajput Bot");
-}).listen(port, "0.0.0.0", () => {
-  console.log(`Health server running on port ${port}`);
 });
