@@ -192,12 +192,16 @@ client.on("messageCreate", async message => {
       console.warn("AutoMod needs Manage Messages permission in #" + message.channel.name);
       return;
     }
-    if (match.action === "timeout" && message.member && me.permissions.has("ModerateMembers")) {
-      await message.member.timeout(60_000, "Auto Moderation: " + match.reason);
+    if (match.action === "timeout") {
+      if (message.member && me.permissions.has("ModerateMembers")) {
+        await message.member.timeout(60_000, "Auto Moderation: " + match.reason);
+      }
+      await message.delete().catch(()=>{});
     } else if (match.action === "warn") {
       await message.author.send("Your message in " + message.guild.name + " was flagged by Auto Moderation (" + match.reason + ").").catch(()=>{});
+    } else {
+      await message.delete().catch(()=>{});
     }
-    await message.delete().catch(()=>{});
     console.log("AutoMod action " + match.action + " for " + match.reason + " in " + message.guild.name);
   } catch (error) {
     console.error("AutoMod action failed:", error.message);
