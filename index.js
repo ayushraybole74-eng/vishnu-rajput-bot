@@ -25,7 +25,7 @@ const app = express();
 app.use(express.json({ limit: "100kb" }));
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
 let settingsCache = {};
 
@@ -42,7 +42,12 @@ function getSettings(guildId) {
     welcomeEnabled: false,
     welcomeChannelId: "",
     welcomeMessage: "Welcome {user} to **{server}**! You are member #{count}.",
-    welcomeEmbed: true
+    welcomeEmbed: true,
+    automodEnabled: false,
+    automodInvites: false,
+    automodLinks: false,
+    automodSpam: false,
+    automodMentions: false
   };
 }
 async function syncSettings() {
@@ -98,6 +103,42 @@ client.on("guildMemberAdd", async member => {
     console.error("Welcome event error:", error);
   }
 });
+
+const recentMessages = new Map();
+function automodReason(message, settings) {
+  const content = message.content || "";
+  if (settings.automodInvites && /(?:https?:\\/\\/)?(?:www\\.)?(?:discord\\.gg\\/|discord(?:app)?\\.com\\/invite\\/)[\\w-]+/i.test(content)) return "Discord invite link";
+  if (settings.automodLinks && /https?:\\/\\/|www\\./i.test(content)) return "external link";
+  if (settings.automodMentions && message.mentions.users.size > 5) return "excessive mentions";
+  if (settings.automodSpam) {
+    const key = message.guild.id + ":" + message.author.id;
+    const now = Date.now();
+    const recent = (recentMessages.get(key) || []).filter(time => now - time < 8000);
+    recent.push(now);
+    recentMessages.set(key, recent);
+    if (recent.length >= 5) return "rapid messages";
+  }
+  return null;
+}
+client.on("messageCreate", async message => {
+  if (!message.guild || message.author.bot || message.webhookId || !message.content) return;
+  const settings = getSettings(message.guild.id);
+  if (!settings.automodEnabled) return;
+  const reason = automodReason(message, settings);
+  if (!reason) return;
+  try {
+    const me = message.guild.members.me || await message.guild.members.fetchMe();
+    if (!me.permissionsIn(message.channel).has("ManageMessages")) {
+      console.warn("AutoMod needs Manage Messages permission in #" + message.channel.name);
+      return;
+    }
+    await message.delete();
+    console.log("AutoMod removed " + reason + " in " + message.guild.name);
+  } catch (error) {
+    console.error("AutoMod action failed:", error.message);
+  }
+});
+
 client.on("error", error => console.error("Discord client error:", error));
 
 app.get("/health", (req, res) => {
