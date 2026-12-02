@@ -128,19 +128,33 @@ client.on("guildMemberRemove", async member => {
 const recentMessages = new Map();
 function automodReason(message, settings) {
   const content = message.content || "";
-  if (settings.automodInvites && /(?:https?:\/\/)?(?:www\.)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i.test(content)) return "Discord invite link";
-  if (settings.automodLinks && /https?:\/\/|www\./i.test(content)) return "external link";
-  if (settings.automodMentions && message.mentions.users.size > 5) return "excessive mentions";
-  if (settings.automodCaps && content.length >= 12 && content.replace(/[^A-Z]/g,"").length / Math.max(1,content.replace(/[^A-Za-z]/g,"").length) > 0.75) return "excessive caps";
-  if (Array.isArray(settings.automodWords) && settings.automodWords.some(word=>word && content.toLowerCase().includes(String(word).toLowerCase()))) return "blocked word";
-  if (settings.automodRepeat) {const key=message.guild.id+":"+message.author.id+":repeat";const now=Date.now();const entry=recentMessages.get(key)||[];const recent=entry.filter(x=>now-x.time<15000);recent.push({time:now,content:content.toLowerCase()});recentMessages.set(key,recent);if(recent.filter(x=>x.content===content.toLowerCase()).length>=3)return "repeated message";}
-  if (settings.automodSpam) {
-    const key = message.guild.id + ":" + message.author.id;
-    const now = Date.now();
-    const recent = (recentMessages.get(key) || []).filter(time => now - time < 8000);
-    recent.push(now);
-    recentMessages.set(key, recent);
-    if (recent.length >= 5) return "rapid messages";
+  const rules = settings.automodRules || {};
+  const member = message.member;
+  const now = Date.now();
+  const checks = [
+    ["spam", () => { const key=message.guild.id+":"+message.author.id+":spam"; const list=(recentMessages.get(key)||[]).filter(x=>now-x<8000);list.push(now);recentMessages.set(key,list);return list.length; }],
+    ["channelSpam", () => { const key=message.guild.id+":"+message.author.id+":channels"; const list=(recentMessages.get(key)||[]).filter(x=>now-x.time<10000);list.push({time:now,channel:message.channelId});recentMessages.set(key,list);return new Set(list.map(x=>x.channel)).size; }],
+    ["repeated", () => { const key=message.guild.id+":"+message.author.id+":repeat"; const list=(recentMessages.get(key)||[]).filter(x=>now-x.time<15000);list.push({time:now,content:content.toLowerCase()});recentMessages.set(key,list);return list.filter(x=>x.content===content.toLowerCase()).length; }],
+    ["characters", () => content.length],
+    ["mentions", () => message.mentions.users.size],
+    ["attachments", () => message.attachments.size],
+    ["emojis", () => (content.match(/<a?:\w+:\d+>|[\u{1F300}-\u{1FAFF}]/gu)||[]).length],
+    ["lines", () => content.split(/\r?\n/).length],
+    ["caps", () => { const letters=content.replace(/[^A-Za-z]/g,"");return letters.length?content.replace(/[^A-Z]/g,"").length/letters.length*100:0; }],
+    ["words", () => content.toLowerCase()]
+  ];
+  for (const [key, measure] of checks) {
+    const rule=rules[key]; if(!rule || !rule.enabled) continue;
+    if (Array.isArray(rule.excludedRoleIds) && member && rule.excludedRoleIds.some(id=>member.roles.cache.has(id))) continue;
+    const value=measure();
+    const conditions=Array.isArray(rule.conditions)?rule.conditions:[];
+    for (const condition of conditions) {
+      const threshold=Number(condition.threshold)||1;
+      const matched=key==="words"
+        ? String(value).includes(String(condition.label||"").toLowerCase())
+        : Number(value)>=threshold;
+      if(matched) return {reason:key,action:condition.action||"delete"};
+    }
   }
   return null;
 }
@@ -148,16 +162,21 @@ client.on("messageCreate", async message => {
   if (!message.guild || message.author.bot || message.webhookId || !message.content) return;
   const settings = getSettings(message.guild.id);
   if (!settings.automodEnabled) return;
-  const reason = automodReason(message, settings);
-  if (!reason) return;
+  const match = automodReason(message, settings);
+  if (!match) return;
   try {
     const me = message.guild.members.me || await message.guild.members.fetchMe();
     if (!me.permissionsIn(message.channel).has("ManageMessages")) {
       console.warn("AutoMod needs Manage Messages permission in #" + message.channel.name);
       return;
     }
-    await message.delete();
-    console.log("AutoMod removed " + reason + " in " + message.guild.name);
+    if (match.action === "timeout" && message.member && me.permissions.has("ModerateMembers")) {
+      await message.member.timeout(60_000, "Auto Moderation: " + match.reason);
+    } else if (match.action === "warn") {
+      await message.author.send("Your message in " + message.guild.name + " was flagged by Auto Moderation (" + match.reason + ").").catch(()=>{});
+    }
+    await message.delete().catch(()=>{});
+    console.log("AutoMod action " + match.action + " for " + match.reason + " in " + message.guild.name);
   } catch (error) {
     console.error("AutoMod action failed:", error.message);
   }
