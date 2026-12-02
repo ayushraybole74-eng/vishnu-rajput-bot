@@ -47,7 +47,7 @@ function getSettings(guildId) {
     automodInvites: false,
     automodLinks: false,
     automodSpam: false,
-    automodMentions: false, automodCaps: false, automodRepeat: false, automodWords: [],
+    automodMentions: false, automodCaps: false, automodRepeat: false, automodWords: [], automodRules: {}, joinRoleIds: [], joinWaitScreening: true, joinDelayEnabled: false, joinDelaySeconds: 10,
     goodbyeEnabled: false, goodbyeChannelId: "", goodbyeMessage: "Goodbye {user}. We hope to see you again!", goodbyeEmbed: true,
     autorolesEnabled: false, autoroleIds: []
   };
