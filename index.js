@@ -107,8 +107,8 @@ client.on("guildMemberAdd", async member => {
 const recentMessages = new Map();
 function automodReason(message, settings) {
   const content = message.content || "";
-  if (settings.automodInvites && /(?:https?:\\/\\/)?(?:www\\.)?(?:discord\\.gg\\/|discord(?:app)?\\.com\\/invite\\/)[\\w-]+/i.test(content)) return "Discord invite link";
-  if (settings.automodLinks && /https?:\\/\\/|www\\./i.test(content)) return "external link";
+  if (settings.automodInvites && /(?:https?:\/\/)?(?:www\.)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i.test(content)) return "Discord invite link";
+  if (settings.automodLinks && /https?:\/\/|www\./i.test(content)) return "external link";
   if (settings.automodMentions && message.mentions.users.size > 5) return "excessive mentions";
   if (settings.automodSpam) {
     const key = message.guild.id + ":" + message.author.id;
