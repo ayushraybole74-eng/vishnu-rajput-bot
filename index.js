@@ -107,6 +107,28 @@ client.on("guildMemberAdd", async member => {
   }
 });
 
+async function applyJoinRoles(member) {
+  const settings=getSettings(member.guild.id);
+  if(!Array.isArray(settings.joinRoleIds)||!settings.joinRoleIds.length)return;
+  if(settings.joinWaitScreening && member.pending)return;
+  if(settings.joinDelayEnabled) await new Promise(resolve=>setTimeout(resolve,Math.max(1,Math.min(3600,Number(settings.joinDelaySeconds)||10))*1000));
+  const me=member.guild.members.me||await member.guild.members.fetchMe();
+  for(const roleId of settings.joinRoleIds){
+    const role=member.guild.roles.cache.get(roleId);
+    if(role && role.position<me.roles.highest.position && !member.roles.cache.has(roleId)){
+      await member.roles.add(role).catch(error=>console.warn("Join role failed:",error.message));
+    }
+  }
+}
+client.on("guildMemberAdd", async member => {
+  try { await applyJoinRoles(member); } catch(error) { console.error("Join Roles assignment error:",error); }
+});
+client.on("guildMemberUpdate", async (oldMember,newMember) => {
+  if(oldMember.pending && !newMember.pending){
+    try { await applyJoinRoles(newMember); } catch(error) { console.error("Join Roles screening assignment error:",error); }
+  }
+});
+
 client.on("guildMemberRemove", async member => {
   try {
     const settings = getSettings(member.guild.id);
