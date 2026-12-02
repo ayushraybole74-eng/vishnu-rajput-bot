@@ -105,6 +105,24 @@ client.on("guildMemberAdd", async member => {
   }
 });
 
+client.on("guildMemberRemove", async member => {
+  try {
+    const settings = getSettings(member.guild.id);
+    if (!settings.goodbyeEnabled || !settings.goodbyeChannelId) return;
+    const channel = await member.guild.channels.fetch(settings.goodbyeChannelId).catch(() => null);
+    if (!channel || !channel.isTextBased()) return;
+    const content = renderMessage(settings.goodbyeMessage, member.guild, member.id);
+    if (settings.goodbyeEmbed) {
+      const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Goodbye!").setDescription(content).setTimestamp().setFooter({ text: member.guild.name });
+      await channel.send({ embeds: [embed] });
+    } else {
+      await channel.send({ content });
+    }
+  } catch (error) {
+    console.error("Goodbye event error:", error);
+  }
+});
+
 const recentMessages = new Map();
 function automodReason(message, settings) {
   const content = message.content || "";
