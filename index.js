@@ -92,7 +92,8 @@ client.once("ready", () => {
   syncSettings();
   setInterval(syncSettings, 15000);
 });
-client.on("guildMemberAdd", async member => {\n  try { const s=getSettings(member.guild.id); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < member.guild.members.me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
+client.on("guildMemberAdd", async member => {
+  try { const s=getSettings(member.guild.id); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < member.guild.members.me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
   try {
     const settings = getSettings(member.guild.id);
     if (!settings.welcomeEnabled || !settings.welcomeChannelId) return;
@@ -109,8 +110,11 @@ function automodReason(message, settings) {
   const content = message.content || "";
   if (settings.automodInvites && /(?:https?:\/\/)?(?:www\.)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)[\w-]+/i.test(content)) return "Discord invite link";
   if (settings.automodLinks && /https?:\/\/|www\./i.test(content)) return "external link";
-  if (settings.automodMentions && message.mentions.users.size > 5) return "excessive mentions";\n  if (settings.automodCaps && content.length >= 12 && content.replace(/[^A-Z]/g,"").length / Math.max(1,content.replace(/[^A-Za-z]/g,"").length) > 0.75) return "excessive caps";\n  if (Array.isArray(settings.automodWords) && settings.automodWords.some(word=>word && content.toLowerCase().includes(String(word).toLowerCase()))) return "blocked word";
-  if (settings.automodRepeat) {const key=message.guild.id+":"+message.author.id+":repeat";const now=Date.now();const entry=recentMessages.get(key)||[];const recent=entry.filter(x=>now-x.time<15000);recent.push({time:now,content:content.toLowerCase()});recentMessages.set(key,recent);if(recent.filter(x=>x.content===content.toLowerCase()).length>=3)return "repeated message";}\n  if (settings.automodSpam) {
+  if (settings.automodMentions && message.mentions.users.size > 5) return "excessive mentions";
+  if (settings.automodCaps && content.length >= 12 && content.replace(/[^A-Z]/g,"").length / Math.max(1,content.replace(/[^A-Za-z]/g,"").length) > 0.75) return "excessive caps";
+  if (Array.isArray(settings.automodWords) && settings.automodWords.some(word=>word && content.toLowerCase().includes(String(word).toLowerCase()))) return "blocked word";
+  if (settings.automodRepeat) {const key=message.guild.id+":"+message.author.id+":repeat";const now=Date.now();const entry=recentMessages.get(key)||[];const recent=entry.filter(x=>now-x.time<15000);recent.push({time:now,content:content.toLowerCase()});recentMessages.set(key,recent);if(recent.filter(x=>x.content===content.toLowerCase()).length>=3)return "repeated message";}
+  if (settings.automodSpam) {
     const key = message.guild.id + ":" + message.author.id;
     const now = Date.now();
     const recent = (recentMessages.get(key) || []).filter(time => now - time < 8000);
@@ -155,7 +159,8 @@ app.get("/internal/guilds/:guildId", requireSyncSecret, (req, res) => {
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   res.json({ id: guild.id, name: guild.name, memberCount: guild.memberCount });
 });
-app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{await guild.roles.fetch();res.json({roles:guild.roles.cache.filter(r=>r.id!==guild.id&&!r.managed).sort((a,b)=>b.position-a.position).map(r=>({id:r.id,name:r.name,position:r.position}))});}catch(e){res.status(500).json({error:"Could not load roles."});}});\napp.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
+app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{await guild.roles.fetch();res.json({roles:guild.roles.cache.filter(r=>r.id!==guild.id&&!r.managed).sort((a,b)=>b.position-a.position).map(r=>({id:r.id,name:r.name,position:r.position}))});}catch(e){res.status(500).json({error:"Could not load roles."});}});
+app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
   const guild = client.guilds.cache.get(req.params.guildId);
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   try {
