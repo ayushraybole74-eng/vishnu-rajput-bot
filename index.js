@@ -47,7 +47,9 @@ function getSettings(guildId) {
     automodInvites: false,
     automodLinks: false,
     automodSpam: false,
-    automodMentions: false
+    automodMentions: false, automodCaps: false, automodRepeat: false, automodWords: [],
+    goodbyeEnabled: false, goodbyeChannelId: "", goodbyeMessage: "Goodbye {user}. We hope to see you again!", goodbyeEmbed: true,
+    autorolesEnabled: false, autoroleIds: []
   };
 }
 async function syncSettings() {
@@ -93,7 +95,7 @@ client.once("ready", () => {
   setInterval(syncSettings, 15000);
 });
 client.on("guildMemberAdd", async member => {
-  try { const s=getSettings(member.guild.id); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < member.guild.members.me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
+  try { const s=getSettings(member.guild.id); const me=member.guild.members.me || await member.guild.members.fetchMe(); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
   try {
     const settings = getSettings(member.guild.id);
     if (!settings.welcomeEnabled || !settings.welcomeChannelId) return;
