@@ -61,10 +61,10 @@ async function checkYouTubeUploads(){
       const response=await fetch(feedUrl,{signal:AbortSignal.timeout(12000),headers:{"User-Agent":"VishnuRajbot/1.0"}});
       if(!response.ok)throw new Error(`YouTube feed returned ${response.status}`);
       const xml=await response.text();
-      const entries=[...xml.matchAll(/<entry>([\\s\\S]*?)<\\/entry>/g)].map(match=>{
+      const entries=[...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(match=>{
         const block=match[1];
-        const videoId=(block.match(/<yt:videoId>([^<]+)<\\/yt:videoId>/)||[])[1];
-        const title=(block.match(/<title>([\\s\\S]*?)<\\/title>/)||[])[1]||"New YouTube video";
+        const videoId=(block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)||[])[1];
+        const title=(block.match(/<title>([\s\S]*?)<\/title>/)||[])[1]||"New YouTube video";
         return videoId?{id:videoId,title:title.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&lt;/g,"<").replace(/&gt;/g,">"),url:`https://www.youtube.com/watch?v=${videoId}`}:null;
       }).filter(Boolean);
       if(!entries.length)continue;
