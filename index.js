@@ -6,6 +6,8 @@ const {
   GatewayIntentBits,
   EmbedBuilder
 } = require("discord.js");
+const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { AttachmentBuilder } = require("discord.js");
 
 const token = process.env.DISCORD_BOT_TOKEN;
 const port = Number(process.env.PORT || 3000);
@@ -114,13 +116,23 @@ function applyWelcomeVariables(template,values){
  return String(template||"").replace(/\$\{([a-zA-Z]+)\}|\{([a-zA-Z]+)\}/g,(match,a,b)=>{const key=a||b,resolved=values[key]??values[aliases[key]];return resolved===undefined?match:String(resolved);});
 }
 function safeImageUrl(value){try{const url=new URL(String(value||""));return ["https:","http:"].includes(url.protocol)?url.toString():null;}catch{return null;}}
+async function createDynamicWelcomeImage(member,vars,config){
+ const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),gradient=ctx.createLinearGradient(0,0,1200,420);
+ gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1200,420);
+ const bg=safeImageUrl(config.dynamicImageBackground);if(bg){try{const im=await loadImage(bg),scale=Math.max(1200/im.width,420/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1200-w)/2,(420-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
+ ctx.fillStyle="rgba(8,12,28,.58)";ctx.fillRect(0,0,1200,420);
+ const avatarUrl=member?.user?.displayAvatarURL({extension:"png",size:256});if(avatarUrl){try{const av=await loadImage(avatarUrl);ctx.save();ctx.beginPath();ctx.arc(600,142,82,0,Math.PI*2);ctx.clip();ctx.drawImage(av,518,60,164,164);ctx.restore();ctx.lineWidth=8;ctx.strokeStyle="#fff";ctx.beginPath();ctx.arc(600,142,82,0,Math.PI*2);ctx.stroke();}catch(e){console.warn("Welcome avatar load failed:",e.message);}}
+ ctx.textAlign="center";ctx.fillStyle="#fff";ctx.font="bold 48px sans-serif";ctx.fillText(String(vars.userdisplayname||vars.username||"New Member").slice(0,32),600,292);ctx.font="28px sans-serif";ctx.fillStyle="#e5e7eb";ctx.fillText("Welcome to "+String(vars.guildname||"our server").slice(0,38),600,340);ctx.font="22px sans-serif";ctx.fillStyle="#c7d2fe";ctx.fillText("MEMBER #"+vars.guildmembercount,600,382);
+ return new AttachmentBuilder(await canvas.encode("png"),{name:"welcome-card.png"});
+}
 async function sendWelcome(channel,guild,settings,userId,isTest=false){
  const member=userId?await guild.members.fetch(userId).catch(()=>null):null,vars=welcomeVariableValues(guild,member,channel,userId),message=applyWelcomeVariables(settings.welcomeMessage,vars);
  if(settings.welcomeEmbed){
   const config=settings.welcomeEmbedConfig||{},color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
   const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):(!isTest?"Welcome!":""),thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
-  if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);else if(vars.useravatar)embed.setThumbnail(vars.useravatar);if(image)embed.setImage(image);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
-  await channel.send({embeds:[embed],allowedMentions:{users:userId?[userId]:[]}});
+  if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);if(image)embed.setImage(image);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
+  const files=[];if(config.dynamicImageEnabled&&member){files.push(await createDynamicWelcomeImage(member,vars,config));embed.setImage("attachment://welcome-card.png");}
+  await channel.send({embeds:[embed],files,allowedMentions:{users:userId?[userId]:[]}});
  }else await channel.send({content:message.slice(0,2000),allowedMentions:{users:userId?[userId]:[]}});
 }
 
