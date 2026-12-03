@@ -22,12 +22,13 @@ if (!dashboardUrl || !syncSecret) {
 }
 
 const app = express();
-app.use(express.json({ limit: "100kb" }));
+app.use(express.json({ limit: "10mb" }));
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
 });
 let settingsCache = {};
+const youtubeLastVideo = new Map();
 
 function requireSyncSecret(req, res, next) {
   const a = Buffer.from(String(req.get("x-bot-sync-secret") || ""));
@@ -52,6 +53,37 @@ function getSettings(guildId) {
     autorolesEnabled: false, autoroleIds: []
   };
 }
+async function checkYouTubeUploads(){
+  for(const [guildId,settings] of Object.entries(settingsCache)){
+    if(!settings.youtubeEnabled||!settings.youtubeChannelId||!settings.youtubeDestinationId)continue;
+    try{
+      const feedUrl=`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(settings.youtubeChannelId)}`;
+      const response=await fetch(feedUrl,{signal:AbortSignal.timeout(12000),headers:{"User-Agent":"VishnuRajbot/1.0"}});
+      if(!response.ok)throw new Error(`YouTube feed returned ${response.status}`);
+      const xml=await response.text();
+      const entries=[...xml.matchAll(/<entry>([\\s\\S]*?)<\\/entry>/g)].map(match=>{
+        const block=match[1];
+        const videoId=(block.match(/<yt:videoId>([^<]+)<\\/yt:videoId>/)||[])[1];
+        const title=(block.match(/<title>([\\s\\S]*?)<\\/title>/)||[])[1]||"New YouTube video";
+        return videoId?{id:videoId,title:title.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&lt;/g,"<").replace(/&gt;/g,">"),url:`https://www.youtube.com/watch?v=${videoId}`}:null;
+      }).filter(Boolean);
+      if(!entries.length)continue;
+      const key=guildId+":"+settings.youtubeChannelId;
+      const previous=youtubeLastVideo.get(key);
+      if(!previous){youtubeLastVideo.set(key,entries[0].id);continue;}
+      const fresh=[];
+      for(const item of entries){if(item.id===previous)break;fresh.push(item);}
+      const channel=await client.channels.fetch(settings.youtubeDestinationId).catch(()=>null);
+      if(channel&&channel.isTextBased()){
+        for(const item of fresh.reverse().slice(0,5)){
+          await channel.send({content:`📺 **New YouTube upload:** ${item.title.slice(0,180)}\n${item.url}`});
+        }
+      }
+      youtubeLastVideo.set(key,entries[0].id);
+    }catch(error){console.warn("YouTube notification check failed for",guildId,error.message);}
+  }
+}
+
 async function syncSettings() {
   try {
     const response = await fetch(dashboardUrl + "/internal/settings", {
@@ -93,6 +125,8 @@ client.once("ready", () => {
   console.log(`Vishnu Rajput Bot online: ${client.user.tag}`);
   syncSettings();
   setInterval(syncSettings, 15000);
+  setInterval(checkYouTubeUploads, 5 * 60 * 1000);
+  setTimeout(checkYouTubeUploads, 12000);
 });
 client.on("guildMemberAdd", async member => {
   try { const s=getSettings(member.guild.id); const me=member.guild.members.me || await member.guild.members.fetchMe(); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
@@ -224,6 +258,30 @@ app.get("/internal/guilds/:guildId", requireSyncSecret, (req, res) => {
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   res.json({ id: guild.id, name: guild.name, memberCount: guild.memberCount });
 });
+app.post("/internal/guilds/:guildId/profile", requireSyncSecret, async (req,res)=>{
+  const guild=client.guilds.cache.get(req.params.guildId);
+  if(!guild)return res.status(404).json({error:"Bot is not in this server."});
+  try{
+    const body=req.body||{};
+    const payload={};
+    if(Object.prototype.hasOwnProperty.call(body,"nick"))payload.nick=body.nick;
+    if(Object.prototype.hasOwnProperty.call(body,"bio"))payload.bio=body.bio;
+    for(const key of ["avatar","banner"])if(Object.prototype.hasOwnProperty.call(body,key))payload[key]=body[key];
+    const response=await fetch(`https://discord.com/api/v10/guilds/${guild.id}/members/@me`,{
+      method:"PATCH",
+      headers:{"Authorization":`Bot ${token}`,"Content-Type":"application/json"},
+      body:JSON.stringify(payload),
+      signal:AbortSignal.timeout(15000)
+    });
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok){
+      const detail=data.message||data.errors&&JSON.stringify(data.errors)||`Discord API returned ${response.status}`;
+      return res.status(response.status).json({error:detail});
+    }
+    res.json({ok:true,nick:data.nick||"",avatar:data.avatar||null,banner:data.banner||null,bio:data.bio||""});
+  }catch(error){console.error("Server bot profile update failed:",error);res.status(500).json({error:"Could not update this server's bot profile."});}
+});
+
 app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{await guild.roles.fetch();res.json({roles:guild.roles.cache.filter(r=>r.id!==guild.id&&!r.managed).sort((a,b)=>b.position-a.position).map(r=>({id:r.id,name:r.name,position:r.position}))});}catch(e){res.status(500).json({error:"Could not load roles."});}});
 app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
   const guild = client.guilds.cache.get(req.params.guildId);
