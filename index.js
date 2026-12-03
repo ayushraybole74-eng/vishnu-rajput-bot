@@ -107,9 +107,9 @@ async function sendWelcome(channel, guild, settings, userId, isTest = false) {
   if (settings.welcomeEmbed) {
     const embed = new EmbedBuilder()
       .setColor(0x5865F2)
-      .setTitle(isTest ? "Welcome preview" : "Welcome!")
       .setDescription(message)
       .setTimestamp();
+    if (!isTest) embed.setTitle("Welcome!");
     if (userId) {
       const member = await guild.members.fetch(userId).catch(() => null);
       if (member) embed.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
