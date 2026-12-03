@@ -310,7 +310,14 @@ app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res
   const guild = client.guilds.cache.get(req.params.guildId);
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   try {
-    await guild.channels.fetch();
+    // The gateway cache already contains guild channels. A REST refresh can
+    // fail in a single server because of that server's permission setup;
+    // keep using the cache instead of returning an empty channel selector.
+    try {
+      await guild.channels.fetch();
+    } catch (fetchError) {
+      console.warn("Channel refresh failed for " + guild.name + "; using gateway cache:", fetchError.message);
+    }
     const channels = [...guild.channels.cache.values()]
       .filter(ch => ch && ch.guildId === guild.id && (ch.type === 0 || ch.type === 5))
       .map(ch => ({ id: ch.id, name: ch.name, type: ch.type }))
