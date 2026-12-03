@@ -75,8 +75,13 @@ async function checkYouTubeUploads(){
       for(const item of entries){if(item.id===previous)break;fresh.push(item);}
       const channel=await client.channels.fetch(settings.youtubeDestinationId).catch(()=>null);
       if(channel&&channel.isTextBased()){
+        const sourceName=settings.youtubeChannelName||"YouTube";
         for(const item of fresh.reverse().slice(0,5)){
-          await channel.send({content:`📺 **New YouTube upload:** ${item.title.slice(0,180)}\n${item.url}`});
+          const template=String(settings.youtubeMessage||"📢 **{channel}** uploaded a new video!\\n**{video.title}**\\n{video.url}");
+          let content=template.replaceAll("{channel}",sourceName).replaceAll("{video.title}",item.title.slice(0,180)).replaceAll("{video.url}",item.url);
+          if(!content.includes(item.url))content+="\\n"+item.url;
+          const embed=new EmbedBuilder().setColor(0xFF0000).setTitle(item.title.slice(0,256)).setURL(item.url).setDescription("New video uploaded on "+sourceName).setThumbnail("https://i.ytimg.com/vi/"+item.id+"/hqdefault.jpg").setTimestamp();
+          await channel.send({content:content.slice(0,1900),embeds:[embed],allowedMentions:{parse:[]}});
         }
       }
       youtubeLastVideo.set(key,entries[0].id);
