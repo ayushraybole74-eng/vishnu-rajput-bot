@@ -3,11 +3,17 @@
   "version": "1.0.0",
   "description": "Vishnu Rajput Discord Bot API and gateway service",
   "main": "index.js",
-  "scripts": { "start": "node index.js" },
-  "engines": { "node": ">=18.18.0" },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
   "dependencies": {
     "discord.js": "^14.19.3",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "session-file-store": "^1.5.0",
+    "@napi-rs/canvas": "^0.1.68"
   }
 }
