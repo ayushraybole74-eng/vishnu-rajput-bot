@@ -310,11 +310,14 @@ app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res
   const guild = client.guilds.cache.get(req.params.guildId);
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   try {
-    const channels = await guild.channels.fetch();
-    res.json(channels
-      .filter(ch => ch && ch.isTextBased() && ch.guild)
+    await guild.channels.fetch();
+    const channels = [...guild.channels.cache.values()]
+      .filter(ch => ch && ch.guildId === guild.id && (ch.type === 0 || ch.type === 5))
       .map(ch => ({ id: ch.id, name: ch.name, type: ch.type }))
-      .sort((a, b) => a.name.localeCompare(b.name)));
+      .sort((a, b) => a.name.localeCompare(b.name));
+    console.log("Channel list for " + guild.name + ": " + channels.length + " text channels");
+    res.set("Cache-Control", "no-store");
+    res.json({ channels });
   } catch (error) {
     console.error("Channel fetch error:", error);
     res.status(500).json({ error: "Could not load channels." });
