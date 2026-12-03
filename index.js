@@ -103,28 +103,25 @@ async function syncSettings() {
   }
 }
 function renderMessage(template, guild, userId) {
-  return String(template || "")
-    .replaceAll("{user}", userId ? `<@${userId}>` : "a new member")
-    .replaceAll("{server}", guild.name)
-    .replaceAll("{count}", String(guild.memberCount));
+ return String(template||"").replaceAll("{user}",userId?`<@${userId}>`:"a new member").replaceAll("{server}",guild.name).replaceAll("{count}",String(guild.memberCount));
 }
-async function sendWelcome(channel, guild, settings, userId, isTest = false) {
-  const message = renderMessage(settings.welcomeMessage, guild, userId);
-  if (settings.welcomeEmbed) {
-    const embed = new EmbedBuilder()
-      .setColor(0x5865F2)
-      .setDescription(message)
-      .setTimestamp();
-    if (!isTest) embed.setTitle("Welcome!");
-    if (userId) {
-      const member = await guild.members.fetch(userId).catch(() => null);
-      if (member) embed.setThumbnail(member.user.displayAvatarURL({ size: 256 }));
-    }
-    embed.setFooter({ text: guild.name });
-    await channel.send({ embeds: [embed] });
-  } else {
-    await channel.send({ content: message });
-  }
+function welcomeVariableValues(guild,member,channel,userId){
+ const user=member?.user,createdAt=user?.createdAt||(userId?new Date(Number((BigInt(userId)>>22n)+1420070400000n)):null),joinedAt=member?.joinedAt||new Date();
+ return {usermention:userId?`<@${userId}>`:"a new member",userid:userId||"",username:user?.username||"NewMember",userdisplayname:member?.displayName||user?.globalName||user?.username||"New Member",usercreatedat:createdAt?createdAt.toLocaleString("en-US",{dateStyle:"medium",timeStyle:"short"}):"",userjoinedtimestamp:String(Math.floor(joinedAt.getTime()/1000)),userjoinedat:joinedAt.toLocaleString("en-US",{dateStyle:"medium",timeStyle:"short"}),useravatar:user?.displayAvatarURL({extension:"png",size:1024})||"",guildname:guild.name,guildid:guild.id,guildicon:guild.iconURL({extension:"png",size:1024})||"",guildmembercount:String(guild.memberCount||0),guildvanitycode:guild.vanityURLCode||"",guildowner:guild.ownerId||"",guildcreatedat:guild.createdAt?guild.createdAt.toLocaleDateString("en-US",{dateStyle:"medium"}):"",guildboostcount:String(guild.premiumSubscriptionCount||0),guildboostlevel:String(guild.premiumTier||0),channelname:channel?.name||"",channelid:channel?.id||""};
+}
+function applyWelcomeVariables(template,values){
+ const aliases={user:"usermention",server:"guildname",count:"guildmembercount"};
+ return String(template||"").replace(/\$\{([a-zA-Z]+)\}|\{([a-zA-Z]+)\}/g,(match,a,b)=>{const key=a||b,resolved=values[key]??values[aliases[key]];return resolved===undefined?match:String(resolved);});
+}
+function safeImageUrl(value){try{const url=new URL(String(value||""));return ["https:","http:"].includes(url.protocol)?url.toString():null;}catch{return null;}}
+async function sendWelcome(channel,guild,settings,userId,isTest=false){
+ const member=userId?await guild.members.fetch(userId).catch(()=>null):null,vars=welcomeVariableValues(guild,member,channel,userId),message=applyWelcomeVariables(settings.welcomeMessage,vars);
+ if(settings.welcomeEmbed){
+  const config=settings.welcomeEmbedConfig||{},color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
+  const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):(!isTest?"Welcome!":""),thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
+  if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);else if(vars.useravatar)embed.setThumbnail(vars.useravatar);if(image)embed.setImage(image);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
+  await channel.send({embeds:[embed],allowedMentions:{users:userId?[userId]:[]}});
+ }else await channel.send({content:message.slice(0,2000),allowedMentions:{users:userId?[userId]:[]}});
 }
 
 client.once("ready", () => {
