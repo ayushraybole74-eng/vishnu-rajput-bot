@@ -139,8 +139,8 @@ async function sendWelcome(channel,guild,settings,userId,isTest=false){
   const config=settings.welcomeEmbedConfig||{},color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
   const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):"",thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
   if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);if(image)embed.setImage(image);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
-  const files=[];if(config.dynamicImageEnabled&&member){files.push(await createDynamicWelcomeImage(member,vars,config));embed.setImage("attachment://welcome-card.png");}
-  await channel.send({embeds:[embed],files,allowedMentions:{users:userId?[userId]:[]}});
+  const files=[],embeds=[embed];if(config.dynamicImageEnabled&&member){files.push(await createDynamicWelcomeImage(member,vars,config));if(image){embeds.push(new EmbedBuilder().setImage("attachment://welcome-card.png"));}else{embed.setImage("attachment://welcome-card.png");}}
+  await channel.send({embeds,files,allowedMentions:{users:userId?[userId]:[]}});
  }else await channel.send({content:message.slice(0,2000),allowedMentions:{users:userId?[userId]:[]}});
 }
 
