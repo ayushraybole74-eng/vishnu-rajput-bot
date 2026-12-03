@@ -75,7 +75,7 @@ async function checkYouTubeUploads(){
       for(const item of entries){if(item.id===previous)break;fresh.push(item);}
       const channel=await client.channels.fetch(settings.youtubeDestinationId).catch(()=>null);
       if(channel&&channel.isTextBased()){
-        const feedName=(xml.match(/<author>[\\s\\S]*?<name>([\\s\\S]*?)<\\/name>/)||[])[1]||"YouTube";
+        const feedName=(xml.match(/<author>[\s\S]*?<name>([\s\S]*?)<[/]name>/)||[])[1]||"YouTube";
         const sourceName=feedName.replace(/&amp;/g,"&").replace(/&quot;/g,String.fromCharCode(34)).replace(/&lt;/g,"<").replace(/&gt;/g,">");
         for(const item of fresh.reverse().slice(0,5)){
           const template=String(settings.youtubeMessage||"📢 **{channel}** uploaded a new video!\\n**{video.title}**\\n{video.url}");
