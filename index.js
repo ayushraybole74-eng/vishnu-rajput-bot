@@ -343,12 +343,21 @@ app.post("/internal/guilds/:guildId/test-welcome", requireSyncSecret, async (req
     const settings = req.body && req.body.settings || {};
     if (!settings.welcomeChannelId) return res.status(400).json({ error: "Choose a welcome channel first." });
     const channel = await guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
-    if (!channel || !channel.isTextBased()) return res.status(400).json({ error: "Selected channel is unavailable." });
+    if (!channel || !channel.isTextBased()) return res.status(400).json({ error: "Selected channel is unavailable or is not a text channel." });
+    const me = guild.members.me || await guild.members.fetchMe();
+    const perms = channel.permissionsFor(me);
+    if (!perms) return res.status(403).json({ error: "Bot cannot view this channel. Give it View Channel permission." });
+    const required = ["ViewChannel", "SendMessages"];
+    if (settings.welcomeEmbed || settings.welcomeEmbedConfig?.dynamicImageEnabled) required.push("EmbedLinks");
+    if (settings.welcomeEmbedConfig?.dynamicImageEnabled) required.push("AttachFiles");
+    const missing = required.filter(permission => !perms.has(permission));
+    if (missing.length) return res.status(403).json({ error: "Missing channel permissions: " + missing.join(", ") + ". Allow these permissions for Vishnu Rajbot in the selected channel." });
     await sendWelcome(channel, guild, settings, req.body.userId, true);
     res.json({ ok: true });
   } catch (error) {
     console.error("Test welcome error:", error);
-    res.status(500).json({ error: "Could not send test message. Check bot channel permissions." });
+    const detail = error?.rawError?.message || error?.message || "Unknown Discord API error";
+    res.status(500).json({ error: "Test message failed: " + detail });
   }
 });
 
