@@ -117,12 +117,20 @@ function applyWelcomeVariables(template,values){
 }
 function safeImageUrl(value){try{const url=new URL(String(value||""));return ["https:","http:"].includes(url.protocol)?url.toString():null;}catch{return null;}}
 async function createDynamicWelcomeImage(member,vars,config){
- const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),gradient=ctx.createLinearGradient(0,0,1200,420);
- gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1200,420);
+ const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),d=config.dynamicImageDesign||{};
+ const clamp=(v,min,max,def)=>Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):def));
+ const px=(v,def)=>clamp(v,0,100,def)*12,py=(v,def)=>clamp(v,0,100,def)*4.2;
+ const gradient=ctx.createLinearGradient(0,0,1200,420);gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1200,420);
  const bg=safeImageUrl(config.dynamicImageBackground);if(bg){try{const im=await loadImage(bg),scale=Math.max(1200/im.width,420/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1200-w)/2,(420-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
- ctx.fillStyle="rgba(8,12,28,.58)";ctx.fillRect(0,0,1200,420);
- const avatarUrl=member?.user?.displayAvatarURL({extension:"png",size:256});if(avatarUrl){try{const av=await loadImage(avatarUrl);ctx.save();ctx.beginPath();ctx.arc(600,142,82,0,Math.PI*2);ctx.clip();ctx.drawImage(av,518,60,164,164);ctx.restore();ctx.lineWidth=8;ctx.strokeStyle="#fff";ctx.beginPath();ctx.arc(600,142,82,0,Math.PI*2);ctx.stroke();}catch(e){console.warn("Welcome avatar load failed:",e.message);}}
- ctx.textAlign="center";ctx.fillStyle="#fff";ctx.font="bold 48px sans-serif";ctx.fillText(String(vars.userdisplayname||vars.username||"New Member").slice(0,32),600,292);ctx.font="28px sans-serif";ctx.fillStyle="#e5e7eb";ctx.fillText("Welcome to "+String(vars.guildname||"our server").slice(0,38),600,340);ctx.font="22px sans-serif";ctx.fillStyle="#c7d2fe";ctx.fillText("MEMBER #"+vars.guildmembercount,600,382);
+ ctx.fillStyle="rgba(8,12,28,.42)";ctx.fillRect(0,0,1200,420);
+ const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180),sx=px(d.shapeX,15),sy=py(d.shapeY,50);
+ if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
+ const ax=px(d.avatarX,50),ay=py(d.avatarY,34),avSize=clamp(d.avatarSize,40,220,164),radius=avSize/2,avatarUrl=member?.user?.displayAvatarURL({extension:"png",size:256});
+ if(avatarUrl){try{const av=await loadImage(avatarUrl),left=ax-radius,top=ay-radius;ctx.save();ctx.beginPath();if((d.avatarShape||"circle")==="circle")ctx.arc(ax,ay,radius,0,Math.PI*2);else if(d.avatarShape==="rounded")ctx.roundRect(left,top,avSize,avSize,Math.max(8,avSize*.16));else ctx.rect(left,top,avSize,avSize);ctx.clip();ctx.drawImage(av,left,top,avSize,avSize);ctx.restore();ctx.lineWidth=7;ctx.strokeStyle="#fff";ctx.stroke();}catch(e){console.warn("Welcome avatar load failed:",e.message);}}
+ const align=["left","center","right"].includes(d.textAlign)?d.textAlign:"center",tx=px(d.textX,50),ty=py(d.textY,70),color=/^#[0-9a-fA-F]{6}$/.test(d.textColor||"")?d.textColor:"#ffffff",font=["sans-serif","serif","monospace","Arial"].includes(d.fontFamily)?d.fontFamily:"sans-serif";
+ ctx.textAlign=align;ctx.textBaseline="middle";ctx.fillStyle=color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;
+ const main=applyWelcomeVariables(d.mainText||"${userdisplayname}",vars).slice(0,80),sub=applyWelcomeVariables(d.subtitle||"Welcome to ${guildname}",vars).slice(0,100),count=applyWelcomeVariables(d.countText||"MEMBER #${guildmembercount}",vars).slice(0,80),fontSize=clamp(d.fontSize,18,90,48);
+ ctx.font="bold "+fontSize+"px "+font;ctx.fillText(main,tx,ty,1100);ctx.font="28px "+font;ctx.fillText(sub,tx,Math.min(400,ty+52),1100);ctx.font="bold 22px "+font;ctx.fillText(count,tx,Math.min(410,ty+92),1100);
  return new AttachmentBuilder(await canvas.encode("png"),{name:"welcome-card.png"});
 }
 async function sendWelcome(channel,guild,settings,userId,isTest=false){
