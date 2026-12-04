@@ -27,7 +27,7 @@ const app = express();
 app.use(express.json({ limit: "10mb" }));
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration]
 });
 let settingsCache = {};
 const youtubeLastVideo = new Map();
@@ -175,6 +175,21 @@ client.on("guildMemberAdd", async member => {
   } catch (error) {
     console.error("Welcome event error:", error);
   }
+  try {
+    const settings=getSettings(member.guild.id);
+    if(settings.dmWelcomeEnabled){
+      const vars=welcomeVariableValues(member.guild,member,null,member.id);
+      const content=applyWelcomeVariables(settings.dmWelcomeMessage||"Welcome to ${guildname}, ${username}!",vars);
+      if(settings.dmWelcomeEmbed!==false){
+        const cfg=settings.dmWelcomeEmbedConfig||{};
+        const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
+        const embed=new EmbedBuilder().setColor(color).setDescription(content.slice(0,4096));
+        const title=applyWelcomeVariables(cfg.title||"",vars),image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumb=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||"",vars);
+        if(title)embed.setTitle(title.slice(0,256));if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(cfg.timestamp!==false)embed.setTimestamp();
+        await member.send({embeds:[embed],allowedMentions:{parse:[]}});
+      }else await member.send({content:content.slice(0,2000),allowedMentions:{parse:[]}});
+    }
+  } catch(error) { console.warn("DM Welcome could not be sent:",error.message); }
 });
 
 async function applyJoinRoles(member) {
@@ -205,17 +220,44 @@ client.on("guildMemberRemove", async member => {
     if (!settings.goodbyeEnabled || !settings.goodbyeChannelId) return;
     const channel = await member.guild.channels.fetch(settings.goodbyeChannelId).catch(() => null);
     if (!channel || !channel.isTextBased()) return;
-    const content = renderMessage(settings.goodbyeMessage, member.guild, member.id);
-    if (settings.goodbyeEmbed) {
-      const embed = new EmbedBuilder().setColor(0x5865F2).setTitle("Goodbye!").setDescription(content).setTimestamp().setFooter({ text: member.guild.name });
-      await channel.send({ embeds: [embed] });
-    } else {
-      await channel.send({ content });
-    }
+    const vars=welcomeVariableValues(member.guild,member,channel,member.id);
+    const content=applyWelcomeVariables(settings.goodbyeMessage||"Goodbye ${username}.",vars);
+    if(settings.goodbyeEmbed!==false){
+      const cfg=settings.goodbyeImageConfig||{};
+      const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
+      const embed=new EmbedBuilder().setColor(color).setTitle("Goodbye!").setDescription(content.slice(0,4096));
+      const image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumbnail=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||member.guild.name,vars),footerIcon=safeImageUrl(applyWelcomeVariables(cfg.footerIcon||"",vars));
+      if(image)embed.setImage(image);if(thumbnail)embed.setThumbnail(thumbnail);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(cfg.timestamp!==false)embed.setTimestamp();
+      await channel.send({embeds:[embed],allowedMentions:{users:[member.id]}});
+    }else await channel.send({content:content.slice(0,2000),allowedMentions:{users:[member.id]}});
+
   } catch (error) {
     console.error("Goodbye event error:", error);
   }
 });
+
+async function sendAuditLog(guild,eventKey,title,description,color=0x5865F2){
+  try{
+    const settings=getSettings(guild.id);
+    if(!settings.logsEnabled||!settings.logsChannelId||settings.logsEvents?.[eventKey]===false)return;
+    const channel=await guild.channels.fetch(settings.logsChannelId).catch(()=>null);
+    if(!channel||!channel.isTextBased())return;
+    const embed=new EmbedBuilder().setColor(color).setTitle(title).setDescription(String(description||"").slice(0,4000)).setTimestamp().setFooter({text:guild.name});
+    await channel.send({embeds:[embed],allowedMentions:{parse:[]}});
+  }catch(error){console.warn("Audit log failed:",error.message);}
+}
+client.on("roleCreate",role=>sendAuditLog(role.guild,"roleCreate","Role created","Role: **"+role.name+"**\nID: "+role.id,0x42C99A));
+client.on("roleDelete",role=>sendAuditLog(role.guild,"roleDelete","Role deleted","Role: **"+role.name+"**\nID: "+role.id,0xF17B86));
+client.on("roleUpdate",(oldRole,newRole)=>sendAuditLog(newRole.guild,"roleUpdate","Role updated","**"+oldRole.name+"** → **"+newRole.name+"**\nID: "+newRole.id));
+client.on("guildMemberAdd",member=>sendAuditLog(member.guild,"memberJoin","Member joined",member.user.tag+" joined the server.",0x42C99A));
+client.on("guildMemberRemove",member=>sendAuditLog(member.guild,"memberLeave","Member left",(member.user?.tag||member.id)+" left the server.",0xF17B86));
+client.on("guildMemberUpdate",(oldMember,newMember)=>{
+  if(oldMember.nickname!==newMember.nickname)sendAuditLog(newMember.guild,"memberUpdate","Member updated",newMember.user.tag+" changed nickname: "+(oldMember.nickname||"None")+" → "+(newMember.nickname||"None"));
+});
+client.on("channelCreate",channel=>{if(channel.guild)sendAuditLog(channel.guild,"channelCreate","Channel created","Channel: **#"+channel.name+"**\nID: "+channel.id,0x42C99A);});
+client.on("channelDelete",channel=>{if(channel.guild)sendAuditLog(channel.guild,"channelDelete","Channel deleted","Channel: **#"+channel.name+"**\nID: "+channel.id,0xF17B86);});
+client.on("messageDelete",message=>{if(message.guild&&!message.author?.bot)sendAuditLog(message.guild,"messageDelete","Message deleted","Author: "+(message.author?.tag||"Unknown")+"\nChannel: <#"+message.channelId+">\n"+(message.content||"Message content unavailable"));});
+client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot)sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+(newMessage.author?.tag||"Unknown")+"\nChannel: <#"+newMessage.channelId+">\nBefore: "+(oldMessage.content||"Unavailable")+"\nAfter: "+(newMessage.content||"Unavailable"));});
 
 const recentMessages = new Map();
 function automodReason(message, settings) {
