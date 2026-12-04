@@ -4,7 +4,10 @@ const express = require("express");
 const {
   Client,
   GatewayIntentBits,
-  EmbedBuilder
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle
 } = require("discord.js");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 const { parseGIF, decompressFrames } = require("gifuct-js");
@@ -113,13 +116,20 @@ async function checkKickLive(){
     if(channel&&channel.isTextBased()){
      const title=String(stream.session_title||stream.title||"Live on Kick").slice(0,250);
      const link="https://kick.com/"+slug;
+     const streamer=String(data.user?.username||data.slug||slug);
      const thumbnail=stream.thumbnail?.url||stream.thumbnail||data.user?.profile_pic||data.profile_pic||"";
-     const template=String(settings.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{url}");
-     const content=template.replaceAll("{channel}",String(data.slug||slug)).replaceAll("{title}",title).replaceAll("{url}",link);
-     const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+String(data.user?.username||data.slug||slug)+"** is now live on Kick.");
+     const category=String(stream.categories?.[0]?.name||stream.category?.name||stream.category||"Live");
+     const viewers=Number(stream.viewer_count??stream.viewers??0);
+     const startedRaw=stream.started_at||stream.start_time||stream.created_at||"";
+     const startedAt=startedRaw?new Date(startedRaw).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"}):"";
+     const variables={channel:String(data.slug||slug),title,url:link,viewers:String(viewers),category,streamer,thumbnail:String(thumbnail||""),startedat:startedAt};
+     const template=String(settings.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{category} · {viewers} viewers\\n{url}");
+     const content=template.replace(/\\{(channel|title|url|viewers|category|streamer|thumbnail|startedat)\\}/g,(match,key)=>variables[key]??match);
+     const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+streamer+"** is now live on Kick.\\n**Category:** "+category+"\\n**Viewers:** "+viewers+(startedAt?"\\n**Started:** "+startedAt:""));
      if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));
      embed.setTimestamp();
-     await channel.send({content:content.slice(0,1900),embeds:[embed],allowedMentions:{parse:[]}});
+     const watchRow=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel("Watch Live").setStyle(ButtonStyle.Link).setURL(link));
+     await channel.send({content:content.slice(0,1900),embeds:[embed],components:[watchRow],allowedMentions:{parse:[]}});
     }
    }
    kickLastLive.set(key,live);
