@@ -490,7 +490,7 @@ app.post("/internal/guilds/:guildId/test-welcome", requireSyncSecret, async (req
     const perms = channel.permissionsFor(me);
     if (!perms) return res.status(403).json({ error: "Bot cannot view this channel. Give it View Channel permission." });
     const required = ["ViewChannel", "SendMessages"];
-    if (settings.welcomeEmbed || settings.welcomeEmbedConfig?.dynamicImageEnabled) required.push("EmbedLinks");
+    if (settings.welcomeEmbed) required.push("EmbedLinks");
     if (settings.welcomeEmbedConfig?.dynamicImageEnabled) required.push("AttachFiles");
     const missing = required.filter(permission => !perms.has(permission));
     if (missing.length) return res.status(403).json({ error: "Missing channel permissions: " + missing.join(", ") + ". Allow these permissions for Vishnu Rajbot in the selected channel." });
