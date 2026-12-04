@@ -360,7 +360,7 @@ function automodReason(message, settings) {
     ["channelSpam", () => { const key=message.guild.id+":"+message.author.id+":channels"; const list=(recentMessages.get(key)||[]).filter(x=>now-x.time<10000);list.push({time:now,channel:message.channelId});recentMessages.set(key,list);return new Set(list.map(x=>x.channel)).size; }],
     ["repeated", () => { const key=message.guild.id+":"+message.author.id+":repeat"; const list=(recentMessages.get(key)||[]).filter(x=>now-x.time<15000);list.push({time:now,content:content.toLowerCase()});recentMessages.set(key,list);return list.filter(x=>x.content===content.toLowerCase()).length; }],
     ["characters", () => content.length],
-    ["mentions", () => message.mentions.users.size],
+    ["mentions", () => message.mentions.users.size + message.mentions.roles.size],
     ["attachments", () => message.attachments.size],
     ["emojis", () => (content.match(/<a?:\w+:\d+>|[\u{1F300}-\u{1FAFF}]/gu)||[]).length],
     ["lines", () => content.split(/\r?\n/).length],
@@ -387,23 +387,29 @@ client.on("messageCreate", async message => {
   if (!message.guild || message.author.bot || message.webhookId || !message.content) return;
   const settings = getSettings(message.guild.id);
   if (!settings.automodEnabled) return;
+  // Trusted staff and administrators bypass automatic filters.
+  const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
+  if (member && (member.permissions.has("Administrator") || member.permissions.has("ManageMessages"))) return;
   const match = automodReason(message, settings);
   if (!match) return;
   try {
     const me = message.guild.members.me || await message.guild.members.fetchMe();
-    if (!me.permissionsIn(message.channel).has("ManageMessages")) {
-      console.warn("AutoMod needs Manage Messages permission in #" + message.channel.name);
-      return;
-    }
+    const channelPerms = me.permissionsIn(message.channel);
     if (match.action === "timeout") {
-      if (message.member && me.permissions.has("ModerateMembers")) {
-        await message.member.timeout(60_000, "Auto Moderation: " + match.reason);
+      if (!me.permissions.has("ModerateMembers") || !member?.moderatable) {
+        console.warn("AutoMod timeout needs Moderate Members and a lower-ranked target in " + message.guild.name);
+        return;
       }
-      await message.delete().catch(()=>{});
+      await member.timeout(60_000, "Auto Moderation: " + match.reason);
+      if (channelPerms.has("ManageMessages")) await message.delete().catch(()=>{});
     } else if (match.action === "warn") {
       await message.author.send("Your message in " + message.guild.name + " was flagged by Auto Moderation (" + match.reason + ").").catch(()=>{});
     } else {
-      await message.delete().catch(()=>{});
+      if (!channelPerms.has("ManageMessages")) {
+        console.warn("AutoMod needs Manage Messages permission in #" + message.channel.name);
+        return;
+      }
+      await message.delete();
     }
     console.log("AutoMod action " + match.action + " for " + match.reason + " in " + message.guild.name);
   } catch (error) {
