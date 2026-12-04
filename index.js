@@ -124,7 +124,7 @@ async function checkKickLive(){
      const startedAt=startedRaw?new Date(startedRaw).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"}):"";
      const variables={channel:String(data.slug||slug),title,url:link,viewers:String(viewers),category,streamer,thumbnail:String(thumbnail||""),startedat:startedAt};
      const template=String(settings.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{category} · {viewers} viewers\\n{url}");
-     const content=template.replace(/\\{(channel|title|url|viewers|category|streamer|thumbnail|startedat)\\}/g,(match,key)=>variables[key]??match);
+     const content=template.replace(/\{(channel|title|url|viewers|category|streamer|thumbnail|startedat)\}/g,(match,key)=>variables[key]??match);
      const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+streamer+"** is now live on Kick.\\n**Category:** "+category+"\\n**Viewers:** "+viewers+(startedAt?"\\n**Started:** "+startedAt:""));
      if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));
      embed.setTimestamp();
