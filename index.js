@@ -227,25 +227,21 @@ async function renderGifWithOverlay(url,member,vars,config){
 }
 async function sendWelcome(channel,guild,settings,userId,isTest=false){
  const member=userId?await guild.members.fetch(userId).catch(()=>null):null,vars=welcomeVariableValues(guild,member,channel,userId),message=applyWelcomeVariables(settings.welcomeMessage,vars);
+ const config=settings.welcomeEmbedConfig||{},files=[],dynamicEnabled=!!config.dynamicImageEnabled;
+ if(dynamicEnabled){
+  if(!member)throw new Error("Could not load a sample member for the Dynamic Image. Please retry the test.");
+  files.push(await createDynamicWelcomeImage(member,vars,config));
+ }
  if(settings.welcomeEmbed){
-  const config=settings.welcomeEmbedConfig||{},color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
+  const color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
   const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):"",thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
-  if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);if(image)embed.setImage(image);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
-  const files=[],embeds=[embed];
-  // Only create an animated welcome image when the user explicitly configured a GIF URL.
-  if(config.dynamicImageEnabled&&member&&image&&/\.gif(?:$|[?#])/i.test(image)){
-   try{
-    const animated=await renderGifWithOverlay(image,member,vars,config);
-    files.push(new AttachmentBuilder(animated,{name:"welcome-animated.gif"}));
-    embed.setImage("attachment://welcome-animated.gif");
-   }catch(error){
-    console.warn("Animated GIF overlay failed:",error.message);
-    // Preserve the explicitly configured GIF; never attach an extra generated image.
-    embed.setImage(image);
-   }
-  }else if(image)embed.setImage(image);
-  await channel.send({embeds,files,allowedMentions:{users:userId?[userId]:[]}});
- }else await channel.send({content:message.slice(0,2000),allowedMentions:{users:userId?[userId]:[]}});
+  if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);
+  if(dynamicEnabled)embed.setImage("attachment://welcome-card.png");else if(image)embed.setImage(image);
+  if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
+  await channel.send({embeds:[embed],files,allowedMentions:{users:userId?[userId]:[]}});
+ }else{
+  await channel.send({content:message.slice(0,2000),files,allowedMentions:{users:userId?[userId]:[]}});
+ }
 }
 
 client.once("ready", () => {
@@ -368,7 +364,8 @@ function automodReason(message, settings) {
     ["emojis", () => (content.match(/<a?:\w+:\d+>|[\u{1F300}-\u{1FAFF}]/gu)||[]).length],
     ["lines", () => content.split(/\r?\n/).length],
     ["caps", () => { const letters=content.replace(/[^A-Za-z]/g,"");return letters.length?content.replace(/[^A-Z]/g,"").length/letters.length*100:0; }],
-    ["words", () => content.toLowerCase()]
+    ["words", () => content.toLowerCase()],
+    ["links", () => /(?:https?:\/\/|www\.|discord\.gg\/|discord(?:app)?\.com\/invite\/|(?:^|\s)[a-z0-9.-]+\.(?:com|net|org|gg|io|co|me|dev|app)(?:\/\S*)?)/i.test(content)]
   ];
   for (const [key, measure] of checks) {
     const rule=rules[key]; if(!rule || !rule.enabled) continue;
