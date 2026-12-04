@@ -31,6 +31,7 @@ const client = new Client({
 });
 let settingsCache = {};
 const youtubeLastVideo = new Map();
+const kickLastLive = new Map();
 
 function requireSyncSecret(req, res, next) {
   const a = Buffer.from(String(req.get("x-bot-sync-secret") || ""));
@@ -92,6 +93,37 @@ async function checkYouTubeUploads(){
   }
 }
 
+async function checkKickLive(){
+ for(const [guildId,settings] of Object.entries(settingsCache)){
+  if(!settings.kickEnabled||!settings.kickChannelUrl||!settings.kickDestinationId)continue;
+  try{
+   const raw=String(settings.kickChannelUrl).trim().replace(/\/$/,"");
+   const slug=raw.split("/").pop().replace(/^@/,"").toLowerCase();
+   if(!/^[a-z0-9_]{1,30}$/.test(slug))continue;
+   const response=await fetch("https://kick.com/api/v2/channels/"+encodeURIComponent(slug),{headers:{"User-Agent":"Mozilla/5.0 (compatible; VishnuRajbot/1.0)","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
+   if(!response.ok)throw new Error("Kick channel returned "+response.status);
+   const data=await response.json();
+   const stream=data.livestream||data.data?.livestream||null;
+   const live=!!stream;
+   const key=guildId+":"+slug,previous=kickLastLive.get(key);
+   if(live&&previous!==true){
+    const channel=await client.channels.fetch(settings.kickDestinationId).catch(()=>null);
+    if(channel&&channel.isTextBased()){
+     const title=String(stream.session_title||stream.title||"Live on Kick").slice(0,250);
+     const link="https://kick.com/"+slug;
+     const thumbnail=stream.thumbnail?.url||stream.thumbnail||data.user?.profile_pic||data.profile_pic||"";
+     const template=String(settings.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{url}");
+     const content=template.replaceAll("{channel}",String(data.slug||slug)).replaceAll("{title}",title).replaceAll("{url}",link);
+     const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+String(data.user?.username||data.slug||slug)+"** is now live on Kick.");
+     if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));
+     embed.setTimestamp();
+     await channel.send({content:content.slice(0,1900),embeds:[embed],allowedMentions:{parse:[]}});
+    }
+   }
+   kickLastLive.set(key,live);
+  }catch(error){console.warn("Kick notification check failed for",guildId,error.message);}
+ }
+}
 async function syncSettings() {
   try {
     const response = await fetch(dashboardUrl + "/internal/settings", {
@@ -162,7 +194,9 @@ client.once("ready", () => {
   syncSettings();
   setInterval(syncSettings, 15000);
   setInterval(checkYouTubeUploads, 5 * 60 * 1000);
+  setInterval(checkKickLive, 5 * 60 * 1000);
   setTimeout(checkYouTubeUploads, 12000);
+  setTimeout(checkKickLive, 18000);
 });
 client.on("guildMemberAdd", async member => {
   try { const s=getSettings(member.guild.id); const me=member.guild.members.me || await member.guild.members.fetchMe(); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
