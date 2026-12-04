@@ -7,6 +7,8 @@ const {
   EmbedBuilder
 } = require("discord.js");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
+const { parseGIF, decompressFrames } = require("gifuct-js");
+const GIFEncoder = require("gif-encoder-2");
 const { AttachmentBuilder } = require("discord.js");
 
 const token = process.env.DISCORD_BOT_TOKEN;
@@ -152,9 +154,11 @@ async function createDynamicWelcomeImage(member,vars,config){
  const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),d=config.dynamicImageDesign||{};
  const clamp=(v,min,max,def)=>Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):def));
  const px=(v,def)=>clamp(v,0,100,def)*12,py=(v,def)=>clamp(v,0,100,def)*4.2;
- const gradient=ctx.createLinearGradient(0,0,1200,420);gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1200,420);
- const bg=safeImageUrl(config.dynamicImageBackground);if(bg){try{const im=await loadImage(bg),scale=Math.max(1200/im.width,420/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1200-w)/2,(420-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
- ctx.fillStyle="rgba(8,12,28,.42)";ctx.fillRect(0,0,1200,420);
+  if(!config.overlayOnly){
+   const gradient=ctx.createLinearGradient(0,0,1200,420);gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1200,420);
+   const bg=safeImageUrl(config.dynamicImageBackground);if(bg){try{const im=await loadImage(bg),scale=Math.max(1200/im.width,420/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1200-w)/2,(420-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
+   ctx.fillStyle="rgba(8,12,28,.42)";ctx.fillRect(0,0,1200,420);
+  }else ctx.clearRect(0,0,1200,420);
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180),sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
  const color=/^#[0-9a-fA-F]{6}$/.test(d.textColor||d.fontColor||"")?(d.textColor||d.fontColor):"#ffffff";
@@ -176,7 +180,40 @@ async function createDynamicWelcomeImage(member,vars,config){
   else if(type==="shape"){const shape=["circle","rect","rounded"].includes(layer.shape)?layer.shape:"rounded";ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(layer.color||"")?layer.color:"#5865f2";if(shape==="circle"){ctx.beginPath();ctx.arc(x,y,size/2,0,Math.PI*2);ctx.fill();}else if(shape==="rounded"){ctx.beginPath();ctx.roundRect(x-size/2,y-size*.325,size,size*.65,Math.min(28,size*.12));ctx.fill();}else ctx.fillRect(x-size/2,y-size*.325,size,size*.65);ctx.restore();}
   else if(type==="image"){const url=safeImageUrl(applyWelcomeVariables(layer.content||"",vars));if(url){try{const image=await loadImage(url),w=size,h=w*(image.height/image.width);ctx.drawImage(image,x-w/2,y-h/2,w,h);}catch(error){console.warn("Custom dynamic image layer failed:",error.message);}}}
  }
- return new AttachmentBuilder(await canvas.encode("png"),{name:"welcome-card.png"});
+ const png=await canvas.encode("png");return config.returnBuffer?png:new AttachmentBuilder(png,{name:"welcome-card.png"});
+}
+async function renderGifWithOverlay(url,member,vars,config){
+ const response=await fetch(url,{signal:AbortSignal.timeout(15000),headers:{"User-Agent":"Mozilla/5.0"}});
+ if(!response.ok)throw new Error("GIF download returned "+response.status);
+ const source=new Uint8Array(await response.arrayBuffer());
+ const parsed=parseGIF(source),frames=decompressFrames(parsed,true);
+ if(!frames.length)throw new Error("GIF contains no frames");
+ const width=Number(parsed.lsd?.width)||frames[0].dims.width,height=Number(parsed.lsd?.height)||frames[0].dims.height;
+ if(width>1800||height>1200||frames.length>80)throw new Error("GIF is too large to safely process");
+ const overlayBuffer=await createDynamicWelcomeImage(member,vars,{...config,overlayOnly:true,returnBuffer:true});
+ const overlay=await loadImage(overlayBuffer);
+ const base=createCanvas(width,height),baseCtx=base.getContext("2d");
+ baseCtx.fillStyle="#101827";baseCtx.fillRect(0,0,width,height);
+ const output=createCanvas(1200,420),outCtx=output.getContext("2d");
+ const encoder=new GIFEncoder(1200,420);encoder.setRepeat(0);encoder.setQuality(12);encoder.start();
+ let previous=null,restoreCanvas=null;
+ for(const frame of frames){
+  if(previous){
+   if(previous.disposalType===2)baseCtx.clearRect(previous.dims.left,previous.dims.top,previous.dims.width,previous.dims.height);
+   else if(previous.disposalType===3&&restoreCanvas){baseCtx.clearRect(0,0,width,height);baseCtx.drawImage(restoreCanvas,0,0);}
+  }
+  let restore=null;
+  if(frame.disposalType===3){restore=createCanvas(width,height);restore.getContext("2d").drawImage(base,0,0);}
+  const patch=baseCtx.createImageData(frame.dims.width,frame.dims.height);patch.data.set(frame.patch);
+  baseCtx.putImageData(patch,frame.dims.left,frame.dims.top);
+  outCtx.clearRect(0,0,1200,420);
+  const scale=Math.max(1200/width,420/height),w=width*scale,h=height*scale;
+  outCtx.drawImage(base,(1200-w)/2,(420-h)/2,w,h);
+  outCtx.drawImage(overlay,0,0,1200,420);
+  encoder.setDelay(Math.max(40,Math.min(1000,Number(frame.delay)||100)));encoder.addFrame(outCtx);
+  previous=frame;restoreCanvas=restore;
+ }
+ encoder.finish();return Buffer.from(encoder.out.getData());
 }
 async function sendWelcome(channel,guild,settings,userId,isTest=false){
  const member=userId?await guild.members.fetch(userId).catch(()=>null):null,vars=welcomeVariableValues(guild,member,channel,userId),message=applyWelcomeVariables(settings.welcomeMessage,vars);
@@ -184,7 +221,13 @@ async function sendWelcome(channel,guild,settings,userId,isTest=false){
   const config=settings.welcomeEmbedConfig||{},color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
   const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):"",thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
   if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);if(image)embed.setImage(image);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
-  const files=[],embeds=[embed];if(config.dynamicImageEnabled&&member){files.push(await createDynamicWelcomeImage(member,vars,config));if(image){embeds.push(new EmbedBuilder().setImage("attachment://welcome-card.png"));}else{embed.setImage("attachment://welcome-card.png");}}
+  const files=[],embeds=[embed];
+  if(config.dynamicImageEnabled&&member){
+   if(image&&/\.gif(?:$|[?#])/i.test(image)){
+    try{const animated=await renderGifWithOverlay(image,member,vars,config);files.push(new AttachmentBuilder(animated,{name:"welcome-animated.gif"}));embed.setImage("attachment://welcome-animated.gif");}
+    catch(error){console.warn("Animated GIF overlay failed:",error.message);files.push(await createDynamicWelcomeImage(member,vars,config));embeds.push(new EmbedBuilder().setImage(image));embeds.push(new EmbedBuilder().setImage("attachment://welcome-card.png"));}
+   }else{files.push(await createDynamicWelcomeImage(member,vars,config));if(image){embeds.push(new EmbedBuilder().setImage(image));embeds.push(new EmbedBuilder().setImage("attachment://welcome-card.png"));}else embed.setImage("attachment://welcome-card.png");}
+  }else if(image)embed.setImage(image);
   await channel.send({embeds,files,allowedMentions:{users:userId?[userId]:[]}});
  }else await channel.send({content:message.slice(0,2000),allowedMentions:{users:userId?[userId]:[]}});
 }
