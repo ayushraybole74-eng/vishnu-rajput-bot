@@ -202,10 +202,10 @@ client.on("guildMemberAdd", async member => {
   try { const s=getSettings(member.guild.id); const me=member.guild.members.me || await member.guild.members.fetchMe(); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
   try {
     const settings = getSettings(member.guild.id);
-    if (!settings.welcomeEnabled || !settings.welcomeChannelId) return;
-    const channel = await member.guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
-    if (!channel || !channel.isTextBased()) return;
-    await sendWelcome(channel, member.guild, settings, member.id, false);
+    if (settings.welcomeEnabled && settings.welcomeChannelId) {
+      const channel = await member.guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
+      if (channel && channel.isTextBased()) await sendWelcome(channel, member.guild, settings, member.id, false);
+    }
   } catch (error) {
     console.error("Welcome event error:", error);
   }
