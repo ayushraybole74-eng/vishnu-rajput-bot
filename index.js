@@ -462,27 +462,22 @@ app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res
   const guild = client.guilds.cache.get(req.params.guildId);
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   try {
-    // Read the channel list directly from Discord so a stale/partial
-    // discord.js guild cache cannot leave this server's selector empty.
-    const response = await fetch("https://discord.com/api/v10/guilds/" + encodeURIComponent(guild.id) + "/channels", {
-      headers: { Authorization: "Bot " + token },
-      signal: AbortSignal.timeout(15000)
+    // GuildCreate supplies the server channel list through the Gateway.
+    // Prefer that cache: GET /guilds/{id}/channels can require Manage Channels,
+    // which a bot should not need merely to send welcome/notification messages.
+    await guild.channels.fetch().catch(error => {
+      console.warn("Channel cache refresh failed for " + guild.name + "; using Gateway cache:", error.message);
     });
-    const body = await response.json().catch(() => []);
-    if (!response.ok) {
-      console.error("Discord channel API failed for " + guild.name + ":", response.status, body);
-      throw new Error("Discord channel API returned " + response.status);
-    }
-    const channels = (Array.isArray(body) ? body : [])
+    const channels = guild.channels.cache
       .filter(ch => ch && (ch.type === 0 || ch.type === 5))
       .map(ch => ({ id: ch.id, name: ch.name, type: ch.type }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    console.log("Channel list for " + guild.name + ": " + channels.length + " text channels (Discord REST)");
+    console.log("Channel list for " + guild.name + ":", channels.length, "text/announcement channels (Gateway cache)");
     res.set("Cache-Control", "no-store");
     res.json({ channels });
   } catch (error) {
     console.error("Channel fetch error for " + guild.name + ":", error.message);
-    res.status(502).json({ error: error.message || "Could not load channels." });
+    res.status(502).json({ error: "Could not load server channels: " + error.message });
   }
 });
 app.post("/internal/guilds/:guildId/test-welcome", requireSyncSecret, async (req, res) => {
