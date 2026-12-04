@@ -13,6 +13,8 @@
     "discord.js": "^14.19.3",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "@napi-rs/canvas": "^0.1.68"
+    "@napi-rs/canvas": "^0.1.68",
+    "gifuct-js": "^2.1.2",
+    "gif-encoder-2": "^1.0.5"
   }
 }
