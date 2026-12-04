@@ -222,11 +222,17 @@ async function sendWelcome(channel,guild,settings,userId,isTest=false){
   const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):"",thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
   if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);if(image)embed.setImage(image);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(config.timestamp!==false)embed.setTimestamp();
   const files=[],embeds=[embed];
-  if(config.dynamicImageEnabled&&member){
-   if(image&&/\.gif(?:$|[?#])/i.test(image)){
-    try{const animated=await renderGifWithOverlay(image,member,vars,config);files.push(new AttachmentBuilder(animated,{name:"welcome-animated.gif"}));embed.setImage("attachment://welcome-animated.gif");}
-    catch(error){console.warn("Animated GIF overlay failed:",error.message);files.push(await createDynamicWelcomeImage(member,vars,config));embeds.push(new EmbedBuilder().setImage(image));embeds.push(new EmbedBuilder().setImage("attachment://welcome-card.png"));}
-   }else{files.push(await createDynamicWelcomeImage(member,vars,config));if(image){embeds.push(new EmbedBuilder().setImage(image));embeds.push(new EmbedBuilder().setImage("attachment://welcome-card.png"));}else embed.setImage("attachment://welcome-card.png");}
+  // Only create an animated welcome image when the user explicitly configured a GIF URL.
+  if(config.dynamicImageEnabled&&member&&image&&/\.gif(?:$|[?#])/i.test(image)){
+   try{
+    const animated=await renderGifWithOverlay(image,member,vars,config);
+    files.push(new AttachmentBuilder(animated,{name:"welcome-animated.gif"}));
+    embed.setImage("attachment://welcome-animated.gif");
+   }catch(error){
+    console.warn("Animated GIF overlay failed:",error.message);
+    // Preserve the explicitly configured GIF; never attach an extra generated image.
+    embed.setImage(image);
+   }
   }else if(image)embed.setImage(image);
   await channel.send({embeds,files,allowedMentions:{users:userId?[userId]:[]}});
  }else await channel.send({content:message.slice(0,2000),allowedMentions:{users:userId?[userId]:[]}});
