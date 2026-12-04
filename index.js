@@ -175,13 +175,13 @@ async function createDynamicWelcomeImage(member,vars,config){
  const font=String(d.fontFamily||"Arial").replace(/[^a-zA-Z0-9 ,_-]/g,"").slice(0,60)||"Arial";
  const drawText=(text,xp,yp,size,weight="bold")=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1100);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=5;ctx.strokeStyle="#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
- const avatarOn=d.showAvatar!==false,displayOn=d.showDisplayName!==false,usernameOn=d.showUsername===true,serverOn=d.showServerName===true,serverIconOn=d.showServerIcon===true,countOn=d.showMemberCount!==false;
- if(avatarOn)await drawAvatar(vars.useravatar, d.avatarX??50,d.avatarY??34,d.avatarSize??164,d.avatarShape||"circle");
+ const avatarOn=true,displayOn=false,usernameOn=true,serverOn=false,serverIconOn=false,countOn=true;
+ if(avatarOn)await drawAvatar(vars.useravatar,50,145,150,"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,d.serverIconSize??72,"circle",false);
- if(displayOn)drawText(applyWelcomeVariables(d.mainText||"${userdisplayname}",vars),d.displayNameX??d.textX??50,d.displayNameY??d.textY??70,d.displayNameSize??d.fontSize??48);
- if(usernameOn)drawText(vars.username,d.usernameX??50,d.usernameY??82,d.usernameSize??24,"normal");
+ 
+ if(usernameOn)drawText(vars.username,50,285,42,"bold");
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
- if(countOn)drawText(applyWelcomeVariables(d.countText||"MEMBER #${guildmembercount}",vars),d.memberCountX??d.textX??50,d.memberCountY??d.textY??92,d.memberCountSize??22);
+ if(countOn)drawText("MEMBER #"+vars.guildmembercount,50,365,26,"bold");
  // User-created layers are drawn after the preset layers.
  for(const layer of (Array.isArray(d.customLayers)?d.customLayers.slice(0,30):[])){
   if(!layer||layer.visible===false)continue;
