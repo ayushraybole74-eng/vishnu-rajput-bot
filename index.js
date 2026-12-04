@@ -462,19 +462,20 @@ app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res
   const guild = client.guilds.cache.get(req.params.guildId);
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   try {
-    // GuildCreate supplies the server channel list through the Gateway.
-    // Prefer that cache: GET /guilds/{id}/channels can require Manage Channels,
-    // which a bot should not need merely to send welcome/notification messages.
-    await guild.channels.fetch().catch(error => {
-      console.warn("Channel cache refresh failed for " + guild.name + "; using Gateway cache:", error.message);
-    });
-    const channels = guild.channels.cache
-      .filter(ch => ch && (ch.type === 0 || ch.type === 5))
-      .map(ch => ({ id: ch.id, name: ch.name, type: ch.type }))
+    let fetchedChannels = null;
+    try {
+      fetchedChannels = await guild.channels.fetch();
+    } catch (error) {
+      console.warn("Channel REST fetch failed for " + guild.name + "; checking Gateway cache:", error.message);
+    }
+    const source = fetchedChannels && fetchedChannels.size ? fetchedChannels : guild.channels.cache;
+    const channels = [...source.values()]
+      .filter(ch => ch && (ch.type === 0 || ch.type === 5) && typeof ch.name === "string")
+      .map(ch => ({ id: String(ch.id), name: ch.name, type: ch.type }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    console.log("Channel list for " + guild.name + ":", channels.length, "text/announcement channels (Gateway cache)");
-    res.set("Cache-Control", "no-store");
-    res.json({ channels });
+    console.log("Channel list for " + guild.name + ":", channels.length, "text/announcement channels; source:", fetchedChannels && fetchedChannels.size ? "REST" : "Gateway cache", "cached total:", guild.channels.cache.size);
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.json({ channels, diagnostic: { count: channels.length, cached: guild.channels.cache.size } });
   } catch (error) {
     console.error("Channel fetch error for " + guild.name + ":", error.message);
     res.status(502).json({ error: "Could not load server channels: " + error.message });
