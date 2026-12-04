@@ -161,7 +161,7 @@ function applyWelcomeVariables(template,values){
 }
 function safeImageUrl(value){try{const url=new URL(String(value||""));return ["https:","http:"].includes(url.protocol)?url.toString():null;}catch{return null;}}
 async function createDynamicWelcomeImage(member,vars,config){
- const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),d={};
+ const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),d=config.dynamicImageDesign||{};
  const clamp=(v,min,max,def)=>Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):def));
  const px=(v,def)=>clamp(v,0,100,def)*12,py=(v,def)=>clamp(v,0,100,def)*4.2;
   if(!config.overlayOnly){
@@ -172,17 +172,17 @@ async function createDynamicWelcomeImage(member,vars,config){
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180),sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
  const color=/^#[0-9a-fA-F]{6}$/.test(d.textColor||d.fontColor||"")?(d.textColor||d.fontColor):"#ffffff";
- const font=String(d.fontFamily||"Arial").replace(/[^a-zA-Z0-9 ,_-]/g,"").slice(0,60)||"Arial";
+ const allowedFonts=["Arial","Georgia","Verdana","Trebuchet MS","Courier New","Impact"];const font=allowedFonts.includes(d.fontFamily)?d.fontFamily:"Arial";
  const drawText=(text,xp,yp,size,weight="bold")=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1100);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=5;ctx.strokeStyle="#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
  const avatarOn=true,displayOn=false,usernameOn=true,serverOn=false,serverIconOn=false,countOn=true;
- if(avatarOn)await drawAvatar(vars.useravatar,50,24,132,"circle");
+ if(avatarOn)await drawAvatar(vars.useravatar,px(d.avatarX,50)/12,py(d.avatarY,24)/4.2,clamp(d.avatarSize,60,220,132),"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,d.serverIconSize??72,"circle",false);
  
- if(usernameOn)drawText(vars.username,50,51,40,"bold");
- drawText("WELCOME TO THE SERVER",50,66,32,"bold");
+ if(usernameOn)drawText(vars.username,d.usernameX??50,d.usernameY??51,clamp(d.usernameSize,12,72,40),"bold");
+ drawText("WELCOME TO THE SERVER",d.welcomeX??50,d.welcomeY??66,clamp(d.welcomeSize,12,64,32),"bold");
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
- if(countOn)drawText("MEMBER #"+vars.guildmembercount,50,81,26,"bold");
+ if(countOn)drawText("MEMBER #"+vars.guildmembercount,d.memberCountX??50,d.memberCountY??81,clamp(d.memberCountSize,10,48,26),"bold");
  // User-created layers are drawn after the preset layers.
  for(const layer of (Array.isArray(d.customLayers)?d.customLayers.slice(0,30):[])){
   if(!layer||layer.visible===false)continue;
