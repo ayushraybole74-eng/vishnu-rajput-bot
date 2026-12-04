@@ -161,7 +161,7 @@ function applyWelcomeVariables(template,values){
 }
 function safeImageUrl(value){try{const url=new URL(String(value||""));return ["https:","http:"].includes(url.protocol)?url.toString():null;}catch{return null;}}
 async function createDynamicWelcomeImage(member,vars,config){
- const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),d=config.dynamicImageDesign||{};
+ const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),d={};
  const clamp=(v,min,max,def)=>Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):def));
  const px=(v,def)=>clamp(v,0,100,def)*12,py=(v,def)=>clamp(v,0,100,def)*4.2;
   if(!config.overlayOnly){
