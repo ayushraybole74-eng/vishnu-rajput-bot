@@ -136,6 +136,14 @@ async function createDynamicWelcomeImage(member,vars,config){
  if(usernameOn)drawText(vars.username,d.usernameX??50,d.usernameY??82,d.usernameSize??24,"normal");
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
  if(countOn)drawText(applyWelcomeVariables(d.countText||"MEMBER #${guildmembercount}",vars),d.memberCountX??d.textX??50,d.memberCountY??d.textY??92,d.memberCountSize??22);
+ // User-created layers are drawn after the preset layers.
+ for(const layer of (Array.isArray(d.customLayers)?d.customLayers.slice(0,30):[])){
+  if(!layer||layer.visible===false)continue;
+  const x=px(layer.x,50),y=py(layer.y,50),size=clamp(layer.size,8,500,42),type=layer.type;
+  if(type==="text"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(layer.color||"")?layer.color:"#ffffff";ctx.textAlign="center";ctx.textBaseline="middle";ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font="bold "+clamp(size,8,160,42)+"px "+font;ctx.fillText(applyWelcomeVariables(String(layer.content||"").slice(0,200),vars),x,y,1100);ctx.restore();}
+  else if(type==="shape"){const shape=["circle","rect","rounded"].includes(layer.shape)?layer.shape:"rounded";ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(layer.color||"")?layer.color:"#5865f2";if(shape==="circle"){ctx.beginPath();ctx.arc(x,y,size/2,0,Math.PI*2);ctx.fill();}else if(shape==="rounded"){ctx.beginPath();ctx.roundRect(x-size/2,y-size*.325,size,size*.65,Math.min(28,size*.12));ctx.fill();}else ctx.fillRect(x-size/2,y-size*.325,size,size*.65);ctx.restore();}
+  else if(type==="image"){const url=safeImageUrl(applyWelcomeVariables(layer.content||"",vars));if(url){try{const image=await loadImage(url),w=size,h=w*(image.height/image.width);ctx.drawImage(image,x-w/2,y-h/2,w,h);}catch(error){console.warn("Custom dynamic image layer failed:",error.message);}}}
+ }
  return new AttachmentBuilder(await canvas.encode("png"),{name:"welcome-card.png"});
 }
 async function sendWelcome(channel,guild,settings,userId,isTest=false){
