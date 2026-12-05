@@ -484,9 +484,17 @@ client.on("guildMemberRemove", member => {
  fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:member.guild.id,userId:member.id,xp:0,level:0}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Level reset on leave failed:",e.message));
 });
 client.on("error", error => console.error("Discord client error:", error));
+client.on("warn", warning => console.warn("Discord warning:", warning));
+client.on("shardConnecting", id => console.log("Discord Gateway connecting; shard:", id));
+client.on("shardReady", (id, unavailableGuilds) => console.log("Discord Gateway shard ready:", id, "unavailable guilds:", unavailableGuilds?.size || 0));
+client.on("shardReconnecting", id => console.warn("Discord Gateway reconnecting; shard:", id));
+client.on("shardDisconnect", (event, id) => console.error("Discord Gateway disconnected; shard:", id, "code:", event?.code, "reason:", event?.reason?.toString?.() || "none"));
+client.on("shardError", (error, id) => console.error("Discord Gateway shard error; shard:", id, error));
+client.on("shardResume", (id, replayedEvents) => console.log("Discord Gateway session resumed; shard:", id, "replayed events:", replayedEvents));
 
 app.get("/health", (req, res) => {
-  res.json({ status: "online", botReady: client.isReady() });
+  res.set("Cache-Control", "no-store");
+  res.json({ status: "online", botReady: client.isReady(), gatewayStatus: client.ws.status, guildCount: client.guilds.cache.size });
 });
 app.get("/", (req, res) => res.send("Vishnu Rajput Bot"));
 app.get("/internal/guilds", requireSyncSecret, (req, res) => {
@@ -593,7 +601,15 @@ app.post("/internal/guilds/:guildId/test-youtube",requireSyncSecret,async(req,re
 app.post("/internal/guilds/:guildId/test-kick",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.kickDestinationId)return res.status(400).json({error:"Choose a Kick notification channel first."});const ch=await guild.channels.fetch(s.kickDestinationId).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected Kick channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions."});const raw=String(s.kickChannelUrl||"username").trim();const slug=raw.split("/").filter(Boolean).pop().replace(/^@/,"")||"username";const link="https://kick.com/"+slug;let data={};try{const response=await fetch("https://kick.com/api/v2/channels/"+encodeURIComponent(slug),{headers:{"User-Agent":"Mozilla/5.0","Accept":"application/json"},signal:AbortSignal.timeout(8000)});if(response.ok)data=await response.json();}catch{}const stream=data.livestream||null;const thumbnail=stream?.thumbnail?.url||stream?.thumbnail||data.user?.profile_pic||data.profile_pic||"";const title=String(stream?.session_title||stream?.title||"Sample Kick live preview");const streamer=String(data.user?.username||data.slug||slug);const category=String(stream?.categories?.[0]?.name||stream?.category?.name||"Live");const viewers=Number(stream?.viewer_count??stream?.viewers??1250);const started=stream?.started_at?new Date(stream.started_at).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"}):"Just now";const vars={channel:String(data.slug||slug),title,url:link,viewers:String(viewers),category,streamer,thumbnail:String(thumbnail||""),startedat:started};let content=String(s.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{category} · {viewers} viewers\\n{url}");for(const [key,value] of Object.entries(vars))content=content.replaceAll("{"+key+"}",String(value));const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+streamer+"** is live on Kick.\\n**Category:** "+category+"\\n**Viewers:** "+viewers+"\\n**Started:** "+started);if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));embed.setTimestamp();const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel("Watch Live").setStyle(ButtonStyle.Link).setURL(link));await ch.send({content:content.slice(0,1900),embeds:[embed],components:[row],allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"Kick preview failed: "+e.message});}});
 
 app.listen(port, "0.0.0.0", () => console.log(`Bot API running on port ${port}`));
-client.login(token).catch(error => {
+console.log("Starting Discord Gateway login...");
+const loginWatchdog = setTimeout(() => {
+  if (!client.isReady()) console.error("Discord Gateway is still not ready after 30 seconds. WebSocket status:", client.ws.status);
+}, 30000);
+client.login(token).then(() => {
+  clearTimeout(loginWatchdog);
+  console.log("Discord login handshake completed; waiting for ready event if not already ready.");
+}).catch(error => {
+  clearTimeout(loginWatchdog);
   console.error("Bot login failed:", error);
   process.exit(1);
 });
