@@ -161,14 +161,14 @@ function applyWelcomeVariables(template,values){
 }
 function safeImageUrl(value){try{const url=new URL(String(value||""));return ["https:","http:"].includes(url.protocol)?url.toString():null;}catch{return null;}}
 async function createDynamicWelcomeImage(member,vars,config){
- const canvas=createCanvas(1200,420),ctx=canvas.getContext("2d"),d=config.dynamicImageDesign||{};
+ const canvas=createCanvas(1920,1080),ctx=canvas.getContext("2d"),d=config.dynamicImageDesign||{};
  const clamp=(v,min,max,def)=>Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):def));
- const px=(v,def)=>clamp(v,0,100,def)*12,py=(v,def)=>clamp(v,0,100,def)*4.2;
+ const px=(v,def)=>clamp(v,0,100,def)*19.2,py=(v,def)=>clamp(v,0,100,def)*10.8;
   if(!config.overlayOnly){
-   const gradient=ctx.createLinearGradient(0,0,1200,420);gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1200,420);
-   const bg=safeImageUrl(config.dynamicImageBackground);if(bg){try{const im=await loadImage(bg),scale=Math.max(1200/im.width,420/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1200-w)/2,(420-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
+   const gradient=ctx.createLinearGradient(0,0,1920,1080);gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1920,1080);
+   const bg=safeImageUrl(config.dynamicImageBackground||config.image);if(bg){try{const im=await loadImage(bg),scale=Math.max(1920/im.width,1080/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1920-w)/2,(1080-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
    ctx.fillStyle="rgba(8,12,28,.42)";ctx.fillRect(0,0,1200,420);
-  }else ctx.clearRect(0,0,1200,420);
+  }else ctx.clearRect(0,0,1920,1080);
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180),sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
  const color=/^#[0-9a-fA-F]{6}$/.test(d.textColor||d.fontColor||"")?(d.textColor||d.fontColor):"#ffffff";
@@ -176,7 +176,7 @@ async function createDynamicWelcomeImage(member,vars,config){
  const drawText=(text,xp,yp,size,weight="bold")=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1100);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=5;ctx.strokeStyle="#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
  const avatarOn=d.showAvatar!==false,usernameOn=d.showUsername!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
- if(avatarOn)await drawAvatar(vars.useravatar,px(d.avatarX,50)/12,py(d.avatarY,24)/4.2,clamp(d.avatarSize,60,220,132),"circle");
+ if(avatarOn)await drawAvatar(vars.useravatar,d.avatarX??50,d.avatarY??24,clamp(d.avatarSize,60,220,132),"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,d.serverIconSize??72,"circle",false);
  
  if(usernameOn)drawText(vars.username,d.usernameX??50,d.usernameY??51,clamp(d.usernameSize,12,72,40),"bold");
