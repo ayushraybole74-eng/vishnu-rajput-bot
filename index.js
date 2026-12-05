@@ -496,7 +496,7 @@ client.on("shardResume", (id, replayedEvents) => console.log("Discord Gateway se
 
 app.get("/health", (req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json({ status: "online", botReady: client.isReady(), gatewayStatus: client.ws.status, guildCount: client.guilds.cache.size });
+  res.json({ status: "online", botReady: client.isReady(), gatewayStatus: client.ws.status, guildCount: client.guilds.cache.size, discordStartupState, discordRetryAfter });
 });
 app.get("/", (req, res) => res.send("Vishnu Rajput Bot"));
 app.get("/internal/guilds", requireSyncSecret, (req, res) => {
@@ -604,36 +604,85 @@ app.post("/internal/guilds/:guildId/test-kick",requireSyncSecret,async(req,res)=
 
 app.listen(port, "0.0.0.0", () => console.log(`Bot API running on port ${port}`));
 console.log("Runtime:", process.version, "Platform:", process.platform, "Architecture:", process.arch);
-console.log("Starting Discord API preflight (token is never logged)...");
-async function startDiscordGateway() {
-  try {
-    const response = await fetch("https://discord.com/api/v10/gateway/bot", {
-      headers: { Authorization: `Bot ${token}`, "User-Agent": "DiscordBot (VishnuRajbot, 1.0)" },
-      signal: AbortSignal.timeout(15000)
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      console.error("Discord API preflight failed. HTTP:", response.status, "Message:", body.message || "No error message", "Code:", body.code ?? "none");
-      throw new Error("Discord API rejected the bot login preflight.");
-    }
-    console.log("Discord API preflight successful. Gateway URL received:", Boolean(body.url), "Recommended shards:", body.shards ?? "unknown");
-  } catch (error) {
-    console.error("Discord API preflight error:", error.name || "Error", error.message || String(error));
-    throw error;
-  }
 
-  console.log("Starting Discord Gateway login...");
-  const loginWatchdog = setTimeout(() => {
-    if (!client.isReady()) console.error("Discord Gateway is still not ready after 30 seconds. WebSocket status:", client.ws.status);
-  }, 30000);
-  try {
-    await client.login(token);
-    clearTimeout(loginWatchdog);
-    console.log("Discord login handshake completed; waiting for ready event if not already ready.");
-  } catch (error) {
-    clearTimeout(loginWatchdog);
-    console.error("Bot login failed:", error);
-    process.exit(1);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+let discordStartupState = "waiting";
+let discordRetryAfter = null;
+
+async function startDiscordGateway() {
+  let attempt = 0;
+  while (!client.isReady()) {
+    attempt += 1;
+    try {
+      discordStartupState = "checking_discord_api";
+      console.log("Discord API preflight attempt:", attempt);
+      const response = await fetch("https://discord.com/api/v10/gateway/bot", {
+        headers: {
+          Authorization: `Bot ${token}`,
+          "User-Agent": "DiscordBot (VishnuRajbot, 1.0)"
+        },
+        signal: AbortSignal.timeout(20000)
+      });
+      const body = await response.json().catch(() => ({}));
+
+      if (response.status === 429) {
+        const headerDelay = Number(response.headers.get("retry-after"));
+        const bodyDelay = Number(body.retry_after);
+        const delaySeconds = Number.isFinite(headerDelay) && headerDelay > 0
+          ? headerDelay
+          : Number.isFinite(bodyDelay) && bodyDelay > 0
+            ? bodyDelay
+            : Math.min(900, 30 * Math.pow(2, Math.min(attempt - 1, 5)));
+        discordRetryAfter = new Date(Date.now() + delaySeconds * 1000).toISOString();
+        discordStartupState = "discord_rate_limited";
+        console.error("Discord API returned HTTP 429. Retrying after", Math.ceil(delaySeconds), "seconds. Global:", Boolean(body.global));
+        await sleep(delaySeconds * 1000 + 1500);
+        continue;
+      }
+
+      if (!response.ok) {
+        discordStartupState = "discord_api_error";
+        console.error("Discord API preflight failed. HTTP:", response.status, "Message:", body.message || "No error message", "Code:", body.code ?? "none");
+        // Do not crash/restart the Render service. A corrected token/config can recover on a later attempt.
+        await sleep(response.status === 401 || response.status === 403 ? 300000 : 60000);
+        continue;
+      }
+
+      console.log("Discord API preflight successful. Gateway URL received:", Boolean(body.url), "Recommended shards:", body.shards ?? "unknown");
+      discordStartupState = "connecting_gateway";
+      console.log("Starting Discord Gateway login...");
+      const loginWatchdog = setTimeout(() => {
+        if (!client.isReady()) console.error("Discord Gateway login is still pending. WebSocket status:", client.ws.status);
+      }, 30000);
+
+      try {
+        await client.login(token);
+        clearTimeout(loginWatchdog);
+        discordStartupState = client.isReady() ? "ready" : "gateway_login_pending";
+        console.log("Discord login handshake completed.");
+        return;
+      } catch (error) {
+        clearTimeout(loginWatchdog);
+        discordStartupState = "gateway_login_error";
+        console.error("Discord login failed; service will retry without exiting:", error.message || error);
+        await sleep(60000);
+      }
+    } catch (error) {
+      discordStartupState = "network_error";
+      console.error("Discord API preflight/network error:", error.name || "Error", error.message || String(error));
+      await sleep(Math.min(900000, 30000 * Math.pow(2, Math.min(attempt - 1, 5))));
+    }
   }
 }
-startDiscordGateway().catch(() => process.exit(1));
+
+client.once("ready", () => {
+  discordStartupState = "ready";
+  discordRetryAfter = null;
+  console.log(`Vishnu Rajput Bot online: ${client.user.tag}`);
+});
+
+startDiscordGateway().catch(error => {
+  discordStartupState = "startup_error";
+  console.error("Unexpected Discord startup error:", error);
+});
+
