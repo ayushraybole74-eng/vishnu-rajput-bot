@@ -603,15 +603,37 @@ app.post("/internal/guilds/:guildId/test-youtube",requireSyncSecret,async(req,re
 app.post("/internal/guilds/:guildId/test-kick",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.kickDestinationId)return res.status(400).json({error:"Choose a Kick notification channel first."});const ch=await guild.channels.fetch(s.kickDestinationId).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected Kick channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions."});const raw=String(s.kickChannelUrl||"username").trim();const slug=raw.split("/").filter(Boolean).pop().replace(/^@/,"")||"username";const link="https://kick.com/"+slug;let data={};try{const response=await fetch("https://kick.com/api/v2/channels/"+encodeURIComponent(slug),{headers:{"User-Agent":"Mozilla/5.0","Accept":"application/json"},signal:AbortSignal.timeout(8000)});if(response.ok)data=await response.json();}catch{}const stream=data.livestream||null;const thumbnail=stream?.thumbnail?.url||stream?.thumbnail||data.user?.profile_pic||data.profile_pic||"";const title=String(stream?.session_title||stream?.title||"Sample Kick live preview");const streamer=String(data.user?.username||data.slug||slug);const category=String(stream?.categories?.[0]?.name||stream?.category?.name||"Live");const viewers=Number(stream?.viewer_count??stream?.viewers??1250);const started=stream?.started_at?new Date(stream.started_at).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"}):"Just now";const vars={channel:String(data.slug||slug),title,url:link,viewers:String(viewers),category,streamer,thumbnail:String(thumbnail||""),startedat:started};let content=String(s.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{category} · {viewers} viewers\\n{url}");for(const [key,value] of Object.entries(vars))content=content.replaceAll("{"+key+"}",String(value));const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+streamer+"** is live on Kick.\\n**Category:** "+category+"\\n**Viewers:** "+viewers+"\\n**Started:** "+started);if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));embed.setTimestamp();const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel("Watch Live").setStyle(ButtonStyle.Link).setURL(link));await ch.send({content:content.slice(0,1900),embeds:[embed],components:[row],allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"Kick preview failed: "+e.message});}});
 
 app.listen(port, "0.0.0.0", () => console.log(`Bot API running on port ${port}`));
-console.log("Starting Discord Gateway login...");
-const loginWatchdog = setTimeout(() => {
-  if (!client.isReady()) console.error("Discord Gateway is still not ready after 30 seconds. WebSocket status:", client.ws.status);
-}, 30000);
-client.login(token).then(() => {
-  clearTimeout(loginWatchdog);
-  console.log("Discord login handshake completed; waiting for ready event if not already ready.");
-}).catch(error => {
-  clearTimeout(loginWatchdog);
-  console.error("Bot login failed:", error);
-  process.exit(1);
-});
+console.log("Runtime:", process.version, "Platform:", process.platform, "Architecture:", process.arch);
+console.log("Starting Discord API preflight (token is never logged)...");
+async function startDiscordGateway() {
+  try {
+    const response = await fetch("https://discord.com/api/v10/gateway/bot", {
+      headers: { Authorization: `Bot ${token}`, "User-Agent": "DiscordBot (VishnuRajbot, 1.0)" },
+      signal: AbortSignal.timeout(15000)
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      console.error("Discord API preflight failed. HTTP:", response.status, "Message:", body.message || "No error message", "Code:", body.code ?? "none");
+      throw new Error("Discord API rejected the bot login preflight.");
+    }
+    console.log("Discord API preflight successful. Gateway URL received:", Boolean(body.url), "Recommended shards:", body.shards ?? "unknown");
+  } catch (error) {
+    console.error("Discord API preflight error:", error.name || "Error", error.message || String(error));
+    throw error;
+  }
+
+  console.log("Starting Discord Gateway login...");
+  const loginWatchdog = setTimeout(() => {
+    if (!client.isReady()) console.error("Discord Gateway is still not ready after 30 seconds. WebSocket status:", client.ws.status);
+  }, 30000);
+  try {
+    await client.login(token);
+    clearTimeout(loginWatchdog);
+    console.log("Discord login handshake completed; waiting for ready event if not already ready.");
+  } catch (error) {
+    clearTimeout(loginWatchdog);
+    console.error("Bot login failed:", error);
+    process.exit(1);
+  }
+}
+startDiscordGateway().catch(() => process.exit(1));
