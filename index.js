@@ -175,12 +175,12 @@ async function createDynamicWelcomeImage(member,vars,config){
  const allowedFonts=["Arial","Georgia","Verdana","Trebuchet MS","Courier New","Impact"];const font=allowedFonts.includes(d.fontFamily)?d.fontFamily:"Arial";
  const drawText=(text,xp,yp,size,weight="bold")=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)*1.6+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1760);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=8;ctx.strokeStyle="#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
- const avatarOn=d.showAvatar!==false,usernameOn=d.showUsername!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
+ const avatarOn=d.showAvatar!==false,usernameOn=d.showUsername!==false,welcomeTextOn=d.showWelcomeText!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
  if(avatarOn)await drawAvatar(vars.useravatar,d.avatarX??50,d.avatarY??24,clamp(d.avatarSize,60,220,132)*1.6,"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,(d.serverIconSize??72)*1.6,"circle",false);
  
  if(usernameOn)drawText(vars.username,d.usernameX??50,d.usernameY??51,clamp(d.usernameSize,12,72,40),"bold");
- drawText(config.headingText||"WELCOME TO THE SERVER",d.welcomeX??50,d.welcomeY??66,clamp(d.welcomeSize,12,64,32),"bold");
+ if(welcomeTextOn)drawText(config.headingText||"WELCOME TO THE SERVER",d.welcomeX??50,d.welcomeY??66,clamp(d.welcomeSize,12,64,32),"bold");
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
  if(countOn)drawText("MEMBER #"+vars.guildmembercount,d.memberCountX??50,d.memberCountY??81,clamp(d.memberCountSize,10,48,26),"bold");
  // User-created layers are drawn after the preset layers.
