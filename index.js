@@ -388,6 +388,10 @@ const levelCooldowns=new Map();
 function xpNext(level){return 100+level*level*50;}
 async function processLevelMessage(message,settings){
  const cfg=settings.leveling||{};if(!cfg.enabled)return;
+ if(Array.isArray(cfg.includeChannels)&&cfg.includeChannels.length&&!cfg.includeChannels.includes(message.channel.id))return;
+ if((cfg.excludeChannels||[]).includes(message.channel.id))return;
+ const excludedRoles=new Set((cfg.excludeRoles||[]).map(String));
+ if(message.member?.roles?.cache?.some(role=>excludedRoles.has(role.id)))return;
  const key=message.guild.id+":"+message.author.id,now=Date.now();if(now-(levelCooldowns.get(key)||0)<(Number(cfg.cooldown)||60)*1000)return;levelCooldowns.set(key,now);
  const members=settings.levelingMembers||{},data=members[message.author.id]||{xp:0,level:0},old=Number(data.level)||0;
  data.xp=(Number(data.xp)||0)+Math.round((15+Math.floor(Math.random()*11))*(Number(cfg.xpRate)||1));let next=xpNext(data.level);
@@ -399,11 +403,17 @@ async function processLevelMessage(message,settings){
  for(const reward of (cfg.roleRewards||[]).filter(r=>Number(r.level)===data.level)){const role=message.guild.roles.cache.get(String(reward.roleId));if(!role||role.position>=me.roles.highest.position)continue;if(cfg.stackRoles===false){for(const r of cfg.roleRewards||[]){const oldRole=message.guild.roles.cache.get(String(r.roleId));if(oldRole&&oldRole.id!==role.id&&member.roles.cache.has(oldRole.id))await member.roles.remove(oldRole).catch(()=>{});}}await member.roles.add(role).catch(e=>console.warn("Level role failed:",e.message));}
  const channel=cfg.channelId?await message.guild.channels.fetch(cfg.channelId).catch(()=>null):message.channel;if(!channel?.isTextBased())return;
  const text=String(cfg.message||"Congratulations {user}! Level {level}!").replaceAll("{user}","<@"+message.author.id+">").replaceAll("{username}",member.displayName).replaceAll("{level}",String(data.level)).replaceAll("{xp}",String(data.xp)).replaceAll("{server}",message.guild.name);
- const themes={aurora:["#182d5c","#7353bd"],sunset:["#8e3e61","#ed9a4d"],midnight:["#101827","#34445d"],emerald:["#07534e","#30a878"]},colors=themes[cfg.template]||themes.aurora,canvas=createCanvas(1000,300),ctx=canvas.getContext("2d"),gradient=ctx.createLinearGradient(0,0,1000,300);
- gradient.addColorStop(0,colors[0]);gradient.addColorStop(1,colors[1]);ctx.fillStyle=gradient;ctx.fillRect(0,0,1000,300);
- try{const avatar=await loadImage(member.displayAvatarURL({extension:"png",size:256}));ctx.save();ctx.beginPath();ctx.arc(145,150,88,0,Math.PI*2);ctx.clip();ctx.drawImage(avatar,57,62,176,176);ctx.restore();}catch{}
- const font=cfg.font||"Arial",color=cfg.textColor||"#ffffff";ctx.fillStyle=color;ctx.font="bold 48px "+font;ctx.fillText(member.displayName.slice(0,22),275,112);ctx.font="bold 38px "+font;ctx.fillText("LEVEL "+data.level,780,105);
- ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(278,190,650,22,11);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(278,190,650*Math.min(1,data.xp/Math.max(1,next)),22,11);ctx.fill();ctx.fillStyle=color;ctx.font="22px "+font;ctx.fillText(data.xp+" / "+next+" XP",278,250);
+ const themes={aurora:["#182d5c","#7353bd"],sunset:["#8e3e61","#ed9a4d"],midnight:["#101827","#34445d"],emerald:["#07534e","#30a878"]},colors=themes[cfg.template]||themes.aurora,canvas=createCanvas(1000,300),ctx=canvas.getContext("2d");
+ let backgroundDrawn=false;
+ if(typeof cfg.backgroundImage==="string"&&/^https:\/\//i.test(cfg.backgroundImage)){
+  try{const u=new URL(cfg.backgroundImage);if(!["localhost","127.0.0.1","0.0.0.0"].includes(u.hostname)){const bg=await loadImage(u.href);ctx.drawImage(bg,0,0,1000,300);backgroundDrawn=true;}}catch(e){console.warn("Level card background could not load:",e.message);}
+ }
+ if(!backgroundDrawn){const gradient=ctx.createLinearGradient(0,0,1000,300);gradient.addColorStop(0,colors[0]);gradient.addColorStop(1,colors[1]);ctx.fillStyle=gradient;ctx.fillRect(0,0,1000,300);}
+ if(cfg.overlay==="dark"||cfg.overlay==="light"){ctx.fillStyle=cfg.overlay==="dark"?"rgba(0,0,0,":"rgba(255,255,255,";ctx.globalAlpha=Math.max(0,Math.min(100,Number(cfg.overlayOpacity??35)))/100;ctx.fillRect(0,0,1000,300);ctx.globalAlpha=1;}
+ try{const avatar=await loadImage(member.displayAvatarURL({extension:"png",size:256}));const left=cfg.layout==="right"?760:145;ctx.save();ctx.beginPath();ctx.arc(left,150,88,0,Math.PI*2);ctx.clip();ctx.drawImage(avatar,left-88,62,176,176);ctx.restore();}catch{}
+ const font=/^[a-zA-Z0-9 ,_-]{1,40}$/.test(cfg.font||"Arial")?cfg.font:"Arial",color=cfg.textColor||"#ffffff",textX=cfg.layout==="right"?70:275,levelX=cfg.layout==="right"?270:780;
+ ctx.fillStyle=color;ctx.font="bold 48px "+font;ctx.fillText(member.displayName.slice(0,22),textX,112);ctx.font="bold 38px "+font;ctx.fillStyle=cfg.rankColor||color;ctx.fillText("LEVEL "+data.level,levelX,105);
+ const barX=textX,barWidth=cfg.layout==="right"?650:650;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,190,barWidth,22,11);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,190,barWidth*Math.min(1,data.xp/Math.max(1,next)),22,11);ctx.fill();ctx.fillStyle=color;ctx.font="22px "+font;ctx.fillText(data.xp+" / "+next+" XP",barX,250);
  const file=new AttachmentBuilder(canvas.toBuffer("image/png"),{name:"level-up.png"});await channel.send({content:text.slice(0,1800),files:[file],allowedMentions:{users:[message.author.id]}});
 }
 
