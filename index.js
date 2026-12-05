@@ -462,20 +462,24 @@ app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res
   const guild = client.guilds.cache.get(req.params.guildId);
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   try {
-    let fetchedChannels = null;
-    try {
-      fetchedChannels = await guild.channels.fetch();
-    } catch (error) {
-      console.warn("Channel REST fetch failed for " + guild.name + "; checking Gateway cache:", error.message);
+    // Fetch the guild channel list directly from Discord's REST API. This avoids
+    // relying on a partial discord.js cache when the dashboard opens a server.
+    const response = await fetch("https://discord.com/api/v10/guilds/" + encodeURIComponent(guild.id) + "/channels", {
+      headers: { Authorization: "Bot " + token },
+      signal: AbortSignal.timeout(15000)
+    });
+    const payload = await response.json().catch(() => []);
+    if (!response.ok) {
+      const detail = payload && payload.message ? payload.message : "Discord API returned " + response.status;
+      throw new Error(detail);
     }
-    const source = fetchedChannels && fetchedChannels.size ? fetchedChannels : guild.channels.cache;
-    const channels = [...source.values()]
+    const channels = (Array.isArray(payload) ? payload : [])
       .filter(ch => ch && (ch.type === 0 || ch.type === 5) && typeof ch.name === "string")
       .map(ch => ({ id: String(ch.id), name: ch.name, type: ch.type }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    console.log("Channel list for " + guild.name + ":", channels.length, "text/announcement channels; source:", fetchedChannels && fetchedChannels.size ? "REST" : "Gateway cache", "cached total:", guild.channels.cache.size);
+    console.log("Channel list for " + guild.name + ":", channels.length, "text/announcement channels from Discord REST");
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-    res.json({ channels, diagnostic: { count: channels.length, cached: guild.channels.cache.size } });
+    res.json({ channels, diagnostic: { count: channels.length, source: "discord-rest" } });
   } catch (error) {
     console.error("Channel fetch error for " + guild.name + ":", error.message);
     res.status(502).json({ error: "Could not load server channels: " + error.message });
