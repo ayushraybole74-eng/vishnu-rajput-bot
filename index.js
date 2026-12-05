@@ -452,6 +452,11 @@ client.on("messageCreate", async message => {
   }
 });
 
+client.on("guildMemberRemove", member => {
+ const settings=getSettings(member.guild.id),cfg=settings.leveling||{};
+ if(!cfg.resetOnLeave)return;
+ fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:member.guild.id,userId:member.id,xp:0,level:0}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Level reset on leave failed:",e.message));
+});
 client.on("error", error => console.error("Discord client error:", error));
 
 app.get("/health", (req, res) => {
