@@ -316,12 +316,12 @@ client.on("guildMemberRemove", async member => {
     const content=applyWelcomeVariables(settings.goodbyeMessage||"Goodbye ${username}.",vars);
     if(settings.goodbyeEmbed!==false){
       const cfg=settings.goodbyeImageConfig||{},welcomeCfg=settings.welcomeEmbedConfig||{},files=[];
-      const dynamicEnabled=!!welcomeCfg.dynamicImageEnabled;
+      const dynamicEnabled=!!cfg.dynamicImageEnabled;
       const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
       const embed=new EmbedBuilder().setColor(color).setTitle("Goodbye!").setDescription(content.slice(0,4096));
       const image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumbnail=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||member.guild.name,vars),footerIcon=safeImageUrl(applyWelcomeVariables(cfg.footerIcon||"",vars));
       if(dynamicEnabled){
-        const dynamicConfig={...welcomeCfg,dynamicImageBackground:image||welcomeCfg.dynamicImageBackground||"",headingText:"GOODBYE FROM THE SERVER"};
+        const dynamicConfig={...welcomeCfg,...cfg,dynamicImageDesign:cfg.dynamicImageDesign||welcomeCfg.dynamicImageDesign||{},dynamicImageBackground:image||cfg.dynamicImageBackground||cfg.image||"",headingText:"GOODBYE FROM THE SERVER"};
         files.push(await createDynamicWelcomeImage(member,vars,dynamicConfig));
         embed.setImage("attachment://welcome-card.png");
       }else if(image)embed.setImage(image);
