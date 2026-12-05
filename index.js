@@ -175,12 +175,12 @@ async function createDynamicWelcomeImage(member,vars,config){
  const allowedFonts=["Arial","Georgia","Verdana","Trebuchet MS","Courier New","Impact"];const font=allowedFonts.includes(d.fontFamily)?d.fontFamily:"Arial";
  const drawText=(text,xp,yp,size,weight="bold")=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1100);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=5;ctx.strokeStyle="#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
- const avatarOn=true,displayOn=false,usernameOn=true,serverOn=false,serverIconOn=false,countOn=true;
+ const avatarOn=d.showAvatar!==false,usernameOn=d.showUsername!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
  if(avatarOn)await drawAvatar(vars.useravatar,px(d.avatarX,50)/12,py(d.avatarY,24)/4.2,clamp(d.avatarSize,60,220,132),"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,d.serverIconSize??72,"circle",false);
  
  if(usernameOn)drawText(vars.username,d.usernameX??50,d.usernameY??51,clamp(d.usernameSize,12,72,40),"bold");
- drawText("WELCOME TO THE SERVER",d.welcomeX??50,d.welcomeY??66,clamp(d.welcomeSize,12,64,32),"bold");
+ drawText(config.headingText||"WELCOME TO THE SERVER",d.welcomeX??50,d.welcomeY??66,clamp(d.welcomeSize,12,64,32),"bold");
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
  if(countOn)drawText("MEMBER #"+vars.guildmembercount,d.memberCountX??50,d.memberCountY??81,clamp(d.memberCountSize,10,48,26),"bold");
  // User-created layers are drawn after the preset layers.
@@ -315,12 +315,18 @@ client.on("guildMemberRemove", async member => {
     const vars=welcomeVariableValues(member.guild,member,channel,member.id);
     const content=applyWelcomeVariables(settings.goodbyeMessage||"Goodbye ${username}.",vars);
     if(settings.goodbyeEmbed!==false){
-      const cfg=settings.goodbyeImageConfig||{};
+      const cfg=settings.goodbyeImageConfig||{},welcomeCfg=settings.welcomeEmbedConfig||{},files=[];
+      const dynamicEnabled=!!welcomeCfg.dynamicImageEnabled;
       const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
       const embed=new EmbedBuilder().setColor(color).setTitle("Goodbye!").setDescription(content.slice(0,4096));
       const image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumbnail=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||member.guild.name,vars),footerIcon=safeImageUrl(applyWelcomeVariables(cfg.footerIcon||"",vars));
-      if(image)embed.setImage(image);if(thumbnail)embed.setThumbnail(thumbnail);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(cfg.timestamp!==false)embed.setTimestamp();
-      await channel.send({embeds:[embed],allowedMentions:{users:[member.id]}});
+      if(dynamicEnabled){
+        const dynamicConfig={...welcomeCfg,dynamicImageBackground:image||welcomeCfg.dynamicImageBackground||"",headingText:"GOODBYE FROM THE SERVER"};
+        files.push(await createDynamicWelcomeImage(member,vars,dynamicConfig));
+        embed.setImage("attachment://welcome-card.png");
+      }else if(image)embed.setImage(image);
+      if(thumbnail)embed.setThumbnail(thumbnail);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(cfg.timestamp!==false)embed.setTimestamp();
+      await channel.send({embeds:[embed],files,allowedMentions:{users:[member.id]}});
     }else await channel.send({content:content.slice(0,2000),allowedMentions:{users:[member.id]}});
 
   } catch (error) {
@@ -397,8 +403,10 @@ async function makeRankCard(member,data,cfg={},requireBackground=false){
  const layout=cfg.layout==="right"?"right":"left",avatarX=layout==="right"?1640:280,textX=layout==="right"?130:560,levelX=layout==="right"?1320:1430;
  try{const avatar=await loadImage(member.displayAvatarURL({extension:"png",size:512}));ctx.save();ctx.beginPath();ctx.arc(avatarX,540,220,0,Math.PI*2);ctx.clip();ctx.drawImage(avatar,avatarX-220,320,440,440);ctx.restore();ctx.lineWidth=16;ctx.strokeStyle="rgba(255,255,255,.8)";ctx.beginPath();ctx.arc(avatarX,540,228,0,Math.PI*2);ctx.stroke();}catch{}
  const font=/^[a-zA-Z0-9 ,_-]{1,40}$/.test(cfg.font||"Arial")?cfg.font:"Arial",color=cfg.textColor||"#ffffff";
- ctx.fillStyle=color;ctx.font="bold 76px "+font;ctx.fillText(String(member.displayName||member.user.username).slice(0,22),textX,420,layout==="right"?1050:820);ctx.font="bold 48px "+font;ctx.fillStyle=cfg.rankColor||color;ctx.fillText("RANK #"+String(Number(data.rank)||4).padStart(2,"0"),textX,525);ctx.font="bold 68px "+font;ctx.fillStyle=color;ctx.fillText("LEVEL "+Number(data.level||0),levelX,420,430);
- const next=xpNext(Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0),barX=textX,barWidth=layout==="right"?950:820,barY=650,barHeight=42;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,barY,barWidth,barHeight,21);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,barY,barWidth*Math.min(1,xp/Math.max(1,next)),barHeight,21);ctx.fill();ctx.fillStyle=color;ctx.font="40px "+font;ctx.fillText(xp.toLocaleString()+" / "+next.toLocaleString()+" XP",barX,790);
+ ctx.fillStyle=color;ctx.font="bold 76px "+font;ctx.fillText(String(member.displayName||member.user.username).slice(0,22),textX,420,layout==="right"?1050:820);
+ ctx.font="bold 68px "+font;ctx.fillStyle=color;ctx.fillText("LEVEL "+Number(data.level||0),textX,535,layout==="right"?1050:820);
+ ctx.font="bold 48px "+font;ctx.fillStyle=cfg.rankColor||color;ctx.fillText("RANK #"+String(Number(data.rank)||4).padStart(2,"0"),textX,635,layout==="right"?1050:820);
+ const next=xpNext(Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0),barX=textX,barWidth=layout==="right"?950:820,barY=740,barHeight=42;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,barY,barWidth,barHeight,21);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,barY,barWidth*Math.min(1,xp/Math.max(1,next)),barHeight,21);ctx.fill();ctx.fillStyle=color;ctx.font="40px "+font;ctx.fillText(xp.toLocaleString()+" / "+next.toLocaleString()+" XP",barX,865);
  return new AttachmentBuilder(canvas.toBuffer("image/png"),{name:"rank-card.png"});
 }
 async function processLevelMessage(message,settings){
