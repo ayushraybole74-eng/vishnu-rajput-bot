@@ -459,32 +459,37 @@ app.post("/internal/guilds/:guildId/profile", requireSyncSecret, async (req,res)
 
 app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{await guild.roles.fetch();res.json({roles:guild.roles.cache.filter(r=>r.id!==guild.id&&!r.managed).sort((a,b)=>b.position-a.position).map(r=>({id:r.id,name:r.name,position:r.position}))});}catch(e){res.status(500).json({error:"Could not load roles."});}});
 app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
-  const guild = client.guilds.cache.get(req.params.guildId);
-  if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
   try {
-    // Gateway GUILD_CREATE normally provides the full channel cache. The REST
-    // channel-list endpoint can be permission-restricted, so retain the cache
-    // as a fallback instead of returning an empty list on REST failure.
-    let source = guild.channels.cache;
-    let sourceName = "gateway-cache";
+    // Refresh the guild and force a fresh channel-list request instead of
+    // trusting a potentially stale gateway cache.
+    const guild = await client.guilds.fetch({ guild: req.params.guildId, force: true });
+    const cachedBefore = guild.channels.cache.size;
+    let fetched = null;
+    let fetchError = "";
     try {
-      const fetched = await guild.channels.fetch();
-      if (fetched && fetched.size) {
-        source = fetched;
-        sourceName = "discord-rest";
-      }
+      fetched = await guild.channels.fetch({ cache: true, force: true });
     } catch (error) {
-      console.warn("Channel REST fetch failed for " + guild.name + "; using gateway cache:", error.message);
+      fetchError = error.message || String(error);
+      console.warn("Forced channel fetch failed for " + guild.name + ":", fetchError);
     }
+    const source = fetched && fetched.size ? fetched : guild.channels.cache;
+    const sourceName = fetched && fetched.size ? "forced-discord-rest" : "gateway-cache-fallback";
     const channels = [...source.values()]
       .filter(ch => ch && (ch.type === 0 || ch.type === 5) && typeof ch.name === "string")
       .map(ch => ({ id: String(ch.id), name: ch.name, type: ch.type }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    console.log("Channel list for " + guild.name + ":", channels.length, "text/announcement channels; source:", sourceName, "cache size:", guild.channels.cache.size);
+    const diagnostic = {
+      count: channels.length,
+      source: sourceName,
+      cacheSize: guild.channels.cache.size,
+      cachedBefore,
+      fetchError
+    };
+    console.log("Channel list for " + guild.name + ":", JSON.stringify(diagnostic));
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-    res.json({ channels, diagnostic: { count: channels.length, source: sourceName, cacheSize: guild.channels.cache.size } });
+    res.json({ channels, diagnostic });
   } catch (error) {
-    console.error("Channel fetch error for " + guild.name + ":", error.message);
+    console.error("Channel fetch error for " + req.params.guildId + ":", error.message);
     res.status(502).json({ error: "Could not load server channels: " + error.message });
   }
 });
