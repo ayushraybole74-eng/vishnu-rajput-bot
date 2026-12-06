@@ -165,24 +165,25 @@ async function createDynamicWelcomeImage(member,vars,config){
  const clamp=(v,min,max,def)=>Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):def));
  const px=(v,def)=>clamp(v,0,100,def)*19.2,py=(v,def)=>clamp(v,0,100,def)*10.8;
   if(!config.overlayOnly){
-   const gradient=ctx.createLinearGradient(0,0,1920,1080);gradient.addColorStop(0,"#111827");gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1920,1080);
+   const baseColor=/^#[0-9a-fA-F]{6}$/.test(d.backgroundColor||"")?d.backgroundColor:"#111827",gradient=ctx.createLinearGradient(0,0,1920,1080);gradient.addColorStop(0,baseColor);gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1920,1080);
    const bg=safeImageUrl(config.dynamicImageBackground||config.image);if(bg){try{const im=await loadImage(bg),scale=Math.max(1920/im.width,1080/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1920-w)/2,(1080-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
-   ctx.fillStyle="rgba(8,12,28,.42)";ctx.fillRect(0,0,1920,1080);
+   const oc=/^#[0-9a-fA-F]{6}$/.test(d.overlayColor||"")?d.overlayColor:"#080c1c",oa=clamp(d.overlayOpacity,0,85,42)/100,orr=parseInt(oc.slice(1,3),16),ogg=parseInt(oc.slice(3,5),16),obb=parseInt(oc.slice(5,7),16);ctx.fillStyle="rgba("+orr+","+ogg+","+obb+","+oa+")";ctx.fillRect(0,0,1920,1080);
   }else ctx.clearRect(0,0,1920,1080);
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180)*1.6,sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
  const color=/^#[0-9a-fA-F]{6}$/.test(d.textColor||d.fontColor||"")?(d.textColor||d.fontColor):"#ffffff";
  const allowedFonts=["Arial","Georgia","Verdana","Trebuchet MS","Courier New","Impact"];const font=allowedFonts.includes(d.fontFamily)?d.fontFamily:"Arial";
- const drawText=(text,xp,yp,size,weight="bold")=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)*1.6+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1760);ctx.restore();};
- const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=8;ctx.strokeStyle="#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
- const avatarOn=d.showAvatar!==false,usernameOn=d.showUsername!==false,welcomeTextOn=d.showWelcomeText!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
- if(avatarOn)await drawAvatar(vars.useravatar,d.avatarX??50,d.avatarY??24,clamp(d.avatarSize,60,220,132)*1.6,"circle");
+ const drawText=(text,xp,yp,size,weight="bold",textColor=color)=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(textColor||"")?textColor:color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)*1.6+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1760);ctx.restore();};
+ const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=8;ctx.strokeStyle=/^#[0-9a-fA-F]{6}$/.test(d.avatarRingColor||"")?d.avatarRingColor:"#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
+ const layout=d.layout||"classic",preset=layout==="left"?{ax:20,ay:50,nx:58,ny:42,wx:58,wy:62,cx:58,cy:80}:layout==="right"?{ax:80,ay:50,nx:42,ny:42,wx:42,wy:62,cx:42,cy:80}:layout==="text"?{ax:50,ay:18,nx:50,ny:42,wx:50,wy:62,cx:50,cy:82}:{ax:50,ay:24,nx:50,ny:51,wx:50,wy:66,cx:50,cy:81};
+ const avatarOn=d.showAvatar!==false&&layout!=="text",usernameOn=d.showUsername!==false,welcomeTextOn=d.showWelcomeText!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
+ if(avatarOn)await drawAvatar(vars.useravatar,d.avatarX??preset.ax,d.avatarY??preset.ay,clamp(d.avatarSize,60,220,132)*1.6,d.avatarShape||"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,(d.serverIconSize??72)*1.6,"circle",false);
  
- if(usernameOn)drawText(vars.username,d.usernameX??50,d.usernameY??51,clamp(d.usernameSize,12,72,40),"bold");
- if(welcomeTextOn)drawText(config.headingText||"WELCOME TO THE SERVER",d.welcomeX??50,d.welcomeY??66,clamp(d.welcomeSize,12,64,32),"bold");
+ if(usernameOn)drawText(vars.username,d.usernameX??preset.nx,d.usernameY??preset.ny,clamp(d.usernameSize,12,72,40),"bold",d.usernameColor||color);
+ if(welcomeTextOn)drawText(config.headingText||d.headingText||"WELCOME TO THE SERVER",d.welcomeX??preset.wx,d.welcomeY??preset.wy,clamp(d.welcomeSize,12,64,32),"bold",d.titleColor||d.messageColor||color);
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
- if(countOn)drawText("MEMBER #"+vars.guildmembercount,d.memberCountX??50,d.memberCountY??81,clamp(d.memberCountSize,10,48,26),"bold");
+ if(countOn)drawText("MEMBER #"+vars.guildmembercount,d.memberCountX??preset.cx,d.memberCountY??preset.cy,clamp(d.memberCountSize,10,48,26),"bold",d.messageColor||color);
  // User-created layers are drawn after the preset layers.
  for(const layer of (Array.isArray(d.customLayers)?d.customLayers.slice(0,30):[])){
   if(!layer||layer.visible===false)continue;
@@ -233,7 +234,7 @@ async function sendWelcome(channel,guild,settings,userId,isTest=false){
   if(!member)throw new Error("Could not load a sample member for the Dynamic Image. Please retry the test.");
   files.push(await createDynamicWelcomeImage(member,vars,config));
  }
- if(settings.welcomeEmbed){
+ const outputMode=config.outputMode||"automatic",sendAsEmbed=outputMode==="embed"?true:outputMode==="attachment"?false:settings.welcomeEmbed;if(sendAsEmbed){
   const color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
   const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):"",thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
   if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);
@@ -314,20 +315,20 @@ client.on("guildMemberRemove", async member => {
     if (!channel || !channel.isTextBased()) return;
     const vars=welcomeVariableValues(member.guild,member,channel,member.id);
     const content=applyWelcomeVariables(settings.goodbyeMessage||"Goodbye ${username}.",vars);
-    if(settings.goodbyeEmbed!==false){
-      const cfg=settings.goodbyeImageConfig||{},welcomeCfg=settings.welcomeEmbedConfig||{},files=[];
-      const dynamicEnabled=!!cfg.dynamicImageEnabled;
+    const cfg=settings.goodbyeImageConfig||{},welcomeCfg=settings.welcomeEmbedConfig||{},files=[],dynamicEnabled=!!cfg.dynamicImageEnabled;
+    const outputMode=cfg.outputMode||cfg.dynamicImageDesign?.outputMode||"automatic",useEmbed=outputMode==="embed"||(outputMode!=="attachment"&&settings.goodbyeEmbed!==false);
+    const image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumbnail=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||member.guild.name,vars),footerIcon=safeImageUrl(applyWelcomeVariables(cfg.footerIcon||"",vars));
+    if(dynamicEnabled){
+      const dynamicConfig={...welcomeCfg,...cfg,dynamicImageDesign:cfg.dynamicImageDesign||welcomeCfg.dynamicImageDesign||{},dynamicImageBackground:image||cfg.dynamicImageBackground||cfg.image||"",headingText:cfg.dynamicImageDesign?.headingText||"GOODBYE FROM THE SERVER"};
+      files.push(await createDynamicWelcomeImage(member,vars,dynamicConfig));
+    }
+    if(useEmbed){
       const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
       const embed=new EmbedBuilder().setColor(color).setTitle("Goodbye!").setDescription(content.slice(0,4096));
-      const image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumbnail=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||member.guild.name,vars),footerIcon=safeImageUrl(applyWelcomeVariables(cfg.footerIcon||"",vars));
-      if(dynamicEnabled){
-        const dynamicConfig={...welcomeCfg,...cfg,dynamicImageDesign:cfg.dynamicImageDesign||welcomeCfg.dynamicImageDesign||{},dynamicImageBackground:image||cfg.dynamicImageBackground||cfg.image||"",headingText:"GOODBYE FROM THE SERVER"};
-        files.push(await createDynamicWelcomeImage(member,vars,dynamicConfig));
-        embed.setImage("attachment://welcome-card.png");
-      }else if(image)embed.setImage(image);
+      if(dynamicEnabled)embed.setImage("attachment://welcome-card.png");else if(image)embed.setImage(image);
       if(thumbnail)embed.setThumbnail(thumbnail);if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});if(cfg.timestamp!==false)embed.setTimestamp();
       await channel.send({embeds:[embed],files,allowedMentions:{users:[member.id]}});
-    }else await channel.send({content:content.slice(0,2000),allowedMentions:{users:[member.id]}});
+    }else await channel.send({content:content.slice(0,2000),files,allowedMentions:{users:[member.id]}});
 
   } catch (error) {
     console.error("Goodbye event error:", error);
