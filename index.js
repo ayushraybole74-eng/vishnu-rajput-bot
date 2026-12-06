@@ -581,6 +581,23 @@ app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res
     res.status(502).json({ error: "Could not load server channels: " + error.message });
   }
 });
+app.post("/internal/guilds/:guildId/test-dm-welcome", requireSyncSecret, async (req,res)=>{
+ const guild=client.guilds.cache.get(String(req.params.guildId));if(!guild)return res.status(404).json({error:"Bot is not in this server."});
+ try{
+  const userId=String(req.body?.userId||"");if(!/^\d{17,20}$/.test(userId))return res.status(400).json({error:"Could not identify the signed-in Discord account."});
+  const member=await guild.members.fetch(userId).catch(()=>null);if(!member)return res.status(400).json({error:"The signed-in Discord account must be a member of this server to receive this test DM."});
+  const settings=req.body?.settings||{},vars=welcomeVariableValues(guild,member,null,userId);
+  const content=applyWelcomeVariables(settings.dmWelcomeMessage||"Welcome to ${guildname}, ${username}!",vars).slice(0,2000);
+  if(settings.dmWelcomeEmbed!==false){
+   const cfg=settings.dmWelcomeEmbedConfig||{},color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
+   const embed=new EmbedBuilder().setColor(color).setDescription(content.slice(0,4096));
+   const title=applyWelcomeVariables(cfg.title||"",vars),image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumb=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||"",vars);
+   if(title)embed.setTitle(title.slice(0,256));if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(cfg.timestamp!==false)embed.setTimestamp();
+   await member.send({embeds:[embed],allowedMentions:{parse:[]}});
+  }else await member.send({content,allowedMentions:{parse:[]}});
+  res.json({ok:true});
+ }catch(error){console.error("DM welcome test failed:",error);res.status(502).json({error:/cannot send messages to this user|dm is disabled|50007/i.test(error.message||"")?"Discord could not deliver the DM. Check that your account allows server-member DMs.":error.message||"Could not send test DM."});}
+});
 app.post("/internal/guilds/:guildId/test-welcome", requireSyncSecret, async (req, res) => {
   const guild = client.guilds.cache.get(req.params.guildId);
   if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
