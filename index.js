@@ -175,9 +175,9 @@ async function createDynamicWelcomeImage(member,vars,config){
  const allowedFonts=["Arial","Georgia","Verdana","Trebuchet MS","Courier New","Impact"];const font=allowedFonts.includes(d.fontFamily)?d.fontFamily:"Arial";
  const drawText=(text,xp,yp,size,weight="bold",textColor=color)=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(textColor||"")?textColor:color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)*1.6+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1760);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=8;ctx.strokeStyle=/^#[0-9a-fA-F]{6}$/.test(d.avatarRingColor||"")?d.avatarRingColor:"#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
- const layout=d.layout||"classic",preset=layout==="left"?{ax:20,ay:50,nx:58,ny:42,wx:58,wy:62,cx:58,cy:80}:layout==="right"?{ax:80,ay:50,nx:42,ny:42,wx:42,wy:62,cx:42,cy:80}:layout==="text"?{ax:50,ay:18,nx:50,ny:42,wx:50,wy:62,cx:50,cy:82}:{ax:50,ay:24,nx:50,ny:51,wx:50,wy:66,cx:50,cy:81};
+ const layout=d.layout||"classic",preset=layout==="left"?{ax:24,ay:50,nx:62,ny:43,wx:62,wy:57,cx:62,cy:70}:layout==="right"?{ax:76,ay:50,nx:38,ny:43,wx:38,wy:57,cx:38,cy:70}:layout==="text"?{ax:50,ay:18,nx:50,ny:39,wx:50,wy:54,cx:50,cy:67}:{ax:50,ay:28,nx:50,ny:47,wx:50,wy:59,cx:50,cy:70};
  const avatarOn=d.showAvatar!==false&&layout!=="text",usernameOn=d.showUsername!==false,welcomeTextOn=d.showWelcomeText!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
- if(avatarOn)await drawAvatar(vars.useravatar,d.avatarX??preset.ax,d.avatarY??preset.ay,clamp(d.avatarSize,60,220,132)*1.6,d.avatarShape||"circle");
+ if(avatarOn)await drawAvatar(vars.useravatar,d.avatarX??preset.ax,d.avatarY??preset.ay,clamp(d.avatarSize,60,220,100)*1.6,d.avatarShape||"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,(d.serverIconSize??72)*1.6,"circle",false);
  
  if(usernameOn)drawText(vars.username,d.usernameX??preset.nx,d.usernameY??preset.ny,clamp(d.usernameSize,12,72,40),"bold",d.usernameColor||color);
@@ -272,15 +272,16 @@ client.on("guildMemberAdd", async member => {
     const settings=getSettings(member.guild.id);
     if(settings.dmWelcomeEnabled){
       const vars=welcomeVariableValues(member.guild,member,null,member.id);
+      const cfg=settings.dmWelcomeEmbedConfig||{},files=[];if(cfg.dynamicImageEnabled)files.push(await createDynamicWelcomeImage(member,vars,{dynamicImageBackground:cfg.dynamicImageBackground,dynamicImageDesign:cfg.dynamicImageDesign||{},headingText:cfg.dynamicImageDesign?.headingText||"WELCOME TO THE SERVER"}));
       const content=applyWelcomeVariables(settings.dmWelcomeMessage||"Welcome to ${guildname}, ${username}!",vars);
       if(settings.dmWelcomeEmbed!==false){
         const cfg=settings.dmWelcomeEmbedConfig||{};
         const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
         const embed=new EmbedBuilder().setColor(color).setDescription(content.slice(0,4096));
         const title=applyWelcomeVariables(cfg.title||"",vars),image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumb=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||"",vars);
-        if(title)embed.setTitle(title.slice(0,256));if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(cfg.timestamp!==false)embed.setTimestamp();
-        await member.send({embeds:[embed],allowedMentions:{parse:[]}});
-      }else await member.send({content:content.slice(0,2000),allowedMentions:{parse:[]}});
+        if(title)embed.setTitle(title.slice(0,256));if(cfg.dynamicImageEnabled)embed.setImage("attachment://welcome-card.png");else if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(cfg.timestamp!==false)embed.setTimestamp();
+        await member.send({embeds:[embed],files,allowedMentions:{parse:[]}});
+      }else await member.send({content:content.slice(0,2000),files,allowedMentions:{parse:[]}});
     }
   } catch(error) { console.warn("DM Welcome could not be sent:",error.message); }
 });
@@ -585,16 +586,16 @@ app.post("/internal/guilds/:guildId/test-dm-welcome", requireSyncSecret, async (
  const guild=client.guilds.cache.get(String(req.params.guildId));if(!guild)return res.status(404).json({error:"Bot is not in this server."});
  try{
   const userId=String(req.body?.userId||"");if(!/^\d{17,20}$/.test(userId))return res.status(400).json({error:"Could not identify the signed-in Discord account."});
-  const member=await guild.members.fetch(userId).catch(()=>null);if(!member)return res.status(400).json({error:"The signed-in Discord account must be a member of this server to receive this test DM."});
-  const settings=req.body?.settings||{},vars=welcomeVariableValues(guild,member,null,userId);
+  const member=guild.members.cache.get(userId)||await guild.members.fetch(userId).catch(()=>null);if(!member)return res.status(400).json({error:"The signed-in Discord account must be a member of this server to receive this test DM."});
+  const settings=req.body?.settings||{},vars=welcomeVariableValues(guild,member,null,userId),cfg=settings.dmWelcomeEmbedConfig||{},files=[];if(cfg.dynamicImageEnabled)files.push(await createDynamicWelcomeImage(member,vars,{dynamicImageBackground:cfg.dynamicImageBackground,dynamicImageDesign:cfg.dynamicImageDesign||{},headingText:cfg.dynamicImageDesign?.headingText||"WELCOME TO THE SERVER"}));
   const content=applyWelcomeVariables(settings.dmWelcomeMessage||"Welcome to ${guildname}, ${username}!",vars).slice(0,2000);
   if(settings.dmWelcomeEmbed!==false){
-   const cfg=settings.dmWelcomeEmbedConfig||{},color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
+   const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
    const embed=new EmbedBuilder().setColor(color).setDescription(content.slice(0,4096));
    const title=applyWelcomeVariables(cfg.title||"",vars),image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumb=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||"",vars);
-   if(title)embed.setTitle(title.slice(0,256));if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(cfg.timestamp!==false)embed.setTimestamp();
-   await member.send({embeds:[embed],allowedMentions:{parse:[]}});
-  }else await member.send({content,allowedMentions:{parse:[]}});
+   if(title)embed.setTitle(title.slice(0,256));if(cfg.dynamicImageEnabled)embed.setImage("attachment://welcome-card.png");else if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(cfg.timestamp!==false)embed.setTimestamp();
+   await member.send({embeds:[embed],files,allowedMentions:{parse:[]}});
+  }else await member.send({content,files,allowedMentions:{parse:[]}});
   res.json({ok:true});
  }catch(error){console.error("DM welcome test failed:",error);res.status(502).json({error:/cannot send messages to this user|dm is disabled|50007/i.test(error.message||"")?"Discord could not deliver the DM. Check that your account allows server-member DMs.":error.message||"Could not send test DM."});}
 });
