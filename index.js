@@ -234,7 +234,7 @@ async function sendWelcome(channel,guild,settings,userId,isTest=false){
   if(!member)throw new Error("Could not load a sample member for the Dynamic Image. Please retry the test.");
   files.push(await createDynamicWelcomeImage(member,vars,config));
  }
- const outputMode=config.outputMode||"automatic",sendAsEmbed=outputMode==="embed"?true:outputMode==="attachment"?false:settings.welcomeEmbed;if(sendAsEmbed){
+ const outputMode=config.outputMode||config.dynamicImageDesign?.outputMode||"automatic",sendAsEmbed=outputMode==="embed"?true:outputMode==="attachment"?false:settings.welcomeEmbed;if(sendAsEmbed){
   const color=/^#[0-9a-fA-F]{6}$/.test(config.color||"")?parseInt(config.color.slice(1),16):0x5865F2,embed=new EmbedBuilder().setColor(color).setDescription(message.slice(0,4096));
   const author=config.author?applyWelcomeVariables(config.author,vars):"",authorIcon=safeImageUrl(applyWelcomeVariables(config.authorIcon,vars)),title=config.title?applyWelcomeVariables(config.title,vars):"",thumbnail=safeImageUrl(applyWelcomeVariables(config.thumbnail,vars)),image=safeImageUrl(applyWelcomeVariables(config.image,vars)),footer=config.footer?applyWelcomeVariables(config.footer,vars):guild.name,footerIcon=safeImageUrl(applyWelcomeVariables(config.footerIcon,vars));
   if(author)embed.setAuthor({name:author.slice(0,256),...(authorIcon?{iconURL:authorIcon}:{})});if(title)embed.setTitle(title.slice(0,256));if(thumbnail)embed.setThumbnail(thumbnail);
