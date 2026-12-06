@@ -504,10 +504,21 @@ app.get("/internal/guilds", requireSyncSecret, (req, res) => {
     guilds: client.guilds.cache.map(g => ({ id: g.id, name: g.name, icon: g.icon }))
   });
 });
-app.get("/internal/guilds/:guildId", requireSyncSecret, (req, res) => {
-  const guild = client.guilds.cache.get(req.params.guildId);
-  if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
-  res.json({ id: guild.id, name: guild.name, memberCount: guild.memberCount });
+app.get("/internal/guilds/:guildId", requireSyncSecret, async (req, res) => {
+  try {
+    // Verify membership against Discord instead of trusting only the local
+    // Gateway cache, which can temporarily miss a guild after reconnects.
+    const guild = await client.guilds.fetch({ guild: String(req.params.guildId), force: true });
+    res.set("Cache-Control", "no-store");
+    res.json({ id: guild.id, name: guild.name, memberCount: guild.memberCount });
+  } catch (error) {
+    const code = Number(error?.code || error?.rawError?.code || 0);
+    if (code === 10004 || /unknown guild|guild not found/i.test(error.message || "")) {
+      return res.status(404).json({ error: "Bot is not in this server." });
+    }
+    console.error("Guild membership verification failed for " + req.params.guildId + ":", error.message);
+    res.status(502).json({ error: "Could not verify bot membership with Discord. Please retry." });
+  }
 });
 app.post("/internal/guilds/:guildId/profile", requireSyncSecret, async (req,res)=>{
   const guild=client.guilds.cache.get(req.params.guildId);
