@@ -46,11 +46,21 @@ const client = new Client({
       } catch {}
       try {
         const response = await fetch(url, init);
+        const rateLimitBody = response.status === 429
+          ? await response.clone().json().catch(() => ({}))
+          : {};
         console.log("Discord REST response:", {
           method: init?.method || "GET",
           route,
           status: response.status,
-          durationMs: Date.now() - startedAt
+          durationMs: Date.now() - startedAt,
+          retryAfter: response.headers.get("retry-after"),
+          resetAfter: response.headers.get("x-ratelimit-reset-after"),
+          globalRateLimit: response.headers.get("x-ratelimit-global"),
+          rateLimitScope: response.headers.get("x-ratelimit-scope"),
+          cfRay: response.headers.get("cf-ray"),
+          apiMessage: typeof rateLimitBody.message === "string" ? rateLimitBody.message.slice(0, 160) : null,
+          apiRetryAfter: Number.isFinite(Number(rateLimitBody.retry_after)) ? Number(rateLimitBody.retry_after) : null
         });
         return response;
       } catch (error) {
@@ -536,7 +546,10 @@ client.on("guildMemberRemove", member => {
 });
 client.on("error", error => console.error("Discord client error:", error));
 client.on("warn", warning => console.warn("Discord warning:", warning));
-client.on("debug", info => console.log("Discord debug:", info));
+client.on("debug", info => {
+  const safeInfo = String(info).replace(/(Provided token:\s*)\S+/i, "$1[redacted]");
+  console.log("Discord debug:", safeInfo);
+});
 client.rest.on("rateLimited", info => console.warn("Discord REST rate limited:", info));
 client.rest.on("invalidRequestWarning", warning => console.error("Discord invalid-request threshold warning:", {
  count: warning.count,
