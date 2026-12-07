@@ -526,9 +526,10 @@ app.get("/internal/guilds", requireSyncSecret, (req, res) => {
 });
 app.get("/internal/guilds/:guildId", requireSyncSecret, async (req, res) => {
   try {
-    // Verify membership against Discord instead of trusting only the local
-    // Gateway cache, which can temporarily miss a guild after reconnects.
-    const guild = await client.guilds.fetch({ guild: String(req.params.guildId), force: true });
+    // The Gateway cache is kept current by Discord events. Use it first so
+    // every dashboard settings request does not force another REST lookup.
+    const guildId = String(req.params.guildId);
+    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId);
     res.set("Cache-Control", "no-store");
     res.json({ id: guild.id, name: guild.name, memberCount: guild.memberCount });
   } catch (error) {
@@ -564,23 +565,35 @@ app.post("/internal/guilds/:guildId/profile", requireSyncSecret, async (req,res)
   }catch(error){console.error("Server bot profile update failed:",error);res.status(500).json({error:"Could not update this server's bot profile."});}
 });
 
-app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{await guild.roles.fetch();res.json({roles:guild.roles.cache.filter(r=>r.id!==guild.id&&!r.managed).sort((a,b)=>b.position-a.position).map(r=>({id:r.id,name:r.name,position:r.position}))});}catch(e){res.status(500).json({error:"Could not load roles."});}});
+app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{
+  const guild=client.guilds.cache.get(req.params.guildId);
+  if(!guild)return res.status(404).json({error:"Bot is not in this server."});
+  try{
+    // Roles arrive with the guild Gateway payload and stay updated by events.
+    // Fetch from REST only if the local cache is unexpectedly empty.
+    if(!guild.roles.cache.size)await guild.roles.fetch();
+    res.json({roles:guild.roles.cache.filter(r=>r.id!==guild.id&&!r.managed).sort((a,b)=>b.position-a.position).map(r=>({id:r.id,name:r.name,position:r.position}))});
+  }catch(e){res.status(500).json({error:"Could not load roles."});}
+});
 app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
   try {
-    // Refresh the guild and force a fresh channel-list request instead of
-    // trusting a potentially stale gateway cache.
-    const guild = await client.guilds.fetch({ guild: req.params.guildId, force: true });
+    // Gateway events keep the channel cache current. Avoid forcing two REST
+    // requests every time the dashboard opens a server or settings module.
+    const guildId = String(req.params.guildId);
+    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId);
     const cachedBefore = guild.channels.cache.size;
     let fetched = null;
     let fetchError = "";
-    try {
-      fetched = await guild.channels.fetch({ cache: true, force: true });
-    } catch (error) {
-      fetchError = error.message || String(error);
-      console.warn("Forced channel fetch failed for " + guild.name + ":", fetchError);
+    if (!guild.channels.cache.size) {
+      try {
+        fetched = await guild.channels.fetch({ cache: true });
+      } catch (error) {
+        fetchError = error.message || String(error);
+        console.warn("Initial channel fetch failed for " + guild.name + ":", fetchError);
+      }
     }
-    const source = fetched && fetched.size ? fetched : guild.channels.cache;
-    const sourceName = fetched && fetched.size ? "forced-discord-rest" : "gateway-cache-fallback";
+    const source = guild.channels.cache.size ? guild.channels.cache : (fetched || guild.channels.cache);
+    const sourceName = guild.channels.cache.size ? "gateway-cache" : (fetched && fetched.size ? "initial-discord-rest" : "empty-cache");
     const channels = [...source.values()]
       .filter(ch => ch && (ch.type === 0 || ch.type === 5) && typeof ch.name === "string")
       .map(ch => ({ id: String(ch.id), name: ch.name, type: ch.type }))
