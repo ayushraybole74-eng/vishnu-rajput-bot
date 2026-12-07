@@ -507,6 +507,10 @@ client.on("error", error => console.error("Discord client error:", error));
 client.on("warn", warning => console.warn("Discord warning:", warning));
 client.on("debug", info => console.log("Discord debug:", info));
 client.rest.on("rateLimited", info => console.warn("Discord REST rate limited:", info));
+client.rest.on("invalidRequestWarning", warning => console.error("Discord invalid-request threshold warning:", {
+ count: warning.count,
+ remainingTime: warning.remainingTime
+}));
 client.on("shardConnecting", id => console.log("Discord Gateway connecting; shard:", id));
 client.on("shardReady", (id, unavailableGuilds) => console.log("Discord Gateway shard ready:", id, "unavailable guilds:", unavailableGuilds?.size || 0));
 client.on("shardReconnecting", id => console.warn("Discord Gateway reconnecting; shard:", id));
