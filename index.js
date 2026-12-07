@@ -34,6 +34,37 @@ const app = express();
 app.use(express.json({ limit: "10mb" }));
 
 const client = new Client({
+  // Keep Discord REST requests bounded and log response metadata without
+  // ever printing authorization headers, request bodies, or token values.
+  rest: {
+    timeout: 15000,
+    makeRequest: async (url, init) => {
+      const startedAt = Date.now();
+      let route = "unknown";
+      try {
+        route = new URL(url).pathname;
+      } catch {}
+      try {
+        const response = await fetch(url, init);
+        console.log("Discord REST response:", {
+          method: init?.method || "GET",
+          route,
+          status: response.status,
+          durationMs: Date.now() - startedAt
+        });
+        return response;
+      } catch (error) {
+        console.error("Discord REST request failed:", {
+          method: init?.method || "GET",
+          route,
+          durationMs: Date.now() - startedAt,
+          name: error?.name || "Error",
+          message: String(error?.message || error).slice(0, 180)
+        });
+        throw error;
+      }
+    }
+  },
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration]
 });
 let settingsCache = {};
