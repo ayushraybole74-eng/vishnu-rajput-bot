@@ -75,7 +75,7 @@ const client = new Client({
       }
     }
   },
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildVoiceStates]
 });
 let settingsCache = {};
 const youtubeLastVideo = new Map();
@@ -308,11 +308,35 @@ async function sendWelcome(channel,guild,settings,userId,isTest=false){
 client.once("ready", () => {
   console.log(`Vishnu Rajput Bot online: ${client.user.tag}`);
   syncSettings();
-  setInterval(syncSettings, 15000);
+  let settingsSyncRunning = false;
+  setInterval(async () => {
+    if (settingsSyncRunning) return;
+    settingsSyncRunning = true;
+    try { await syncSettings(); } catch (error) { console.warn("Settings sync failed:", error.message); }
+    finally { settingsSyncRunning = false; }
+  }, 15000);
   // Voice XP scheduler: award once per active voice member each minute.
   setInterval(async()=>{for(const guild of client.guilds.cache.values()){const settings=getSettings(guild.id);if(!settings.leveling?.enabled||!settings.leveling?.voiceXp)continue;for(const state of guild.voiceStates.cache.values()){if(state.channelId&&state.member)try{await awardVoiceXp(guild,state.member,settings);}catch(error){console.warn("Voice XP tick failed:",error.message);}}}},60000);
-  setInterval(checkYouTubeUploads, 5 * 60 * 1000);
-  setInterval(checkKickLive, 5 * 60 * 1000);
+  let youtubeCheckRunning = false;
+  let kickCheckRunning = false;
+  setInterval(async () => {
+    if (youtubeCheckRunning) return;
+    youtubeCheckRunning = true;
+    try { await checkYouTubeUploads(); } catch (error) { console.warn("YouTube poll failed:", error.message); }
+    finally { youtubeCheckRunning = false; }
+  }, 5 * 60 * 1000);
+  setInterval(async () => {
+    if (kickCheckRunning) return;
+    kickCheckRunning = true;
+    try { await checkKickLive(); } catch (error) { console.warn("Kick poll failed:", error.message); }
+    finally { kickCheckRunning = false; }
+  }, 5 * 60 * 1000);
+  setInterval(() => {
+    const now = Date.now();
+    pruneRecentMessages(now);
+    pruneTimedMap(levelCooldowns, now);
+    pruneTimedMap(voiceXpAwardedAt, now);
+  }, 5 * 60 * 1000);
   setTimeout(checkYouTubeUploads, 12000);
   setTimeout(checkKickLive, 18000);
 });
@@ -419,6 +443,13 @@ client.on("messageDelete",message=>{if(message.guild&&!message.author?.bot)sendA
 client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot)sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+(newMessage.author?.tag||"Unknown")+"\nChannel: <#"+newMessage.channelId+">\nBefore: "+(oldMessage.content||"Unavailable")+"\nAfter: "+(newMessage.content||"Unavailable"));});
 
 const recentMessages = new Map();
+function pruneRecentMessages(now = Date.now()) {
+  for (const [key, entries] of recentMessages) {
+    const newest = entries.reduce((max, item) => Math.max(max, typeof item === "number" ? item : Number(item.time) || 0), 0);
+    if (!newest || now - newest > 30000) recentMessages.delete(key);
+  }
+  while (recentMessages.size > 10000) recentMessages.delete(recentMessages.keys().next().value);
+}
 function automodReason(message, settings) {
   const content = message.content || "";
   const rules = settings.automodRules || {};
@@ -454,6 +485,10 @@ function automodReason(message, settings) {
 }
 
 const levelCooldowns=new Map();
+function pruneTimedMap(map, now = Date.now(), maxAge = 86400000, maxSize = 50000) {
+  for (const [key, value] of map) if (!Number.isFinite(Number(value)) || now - Number(value) > maxAge) map.delete(key);
+  while (map.size > maxSize) map.delete(map.keys().next().value);
+}
 function xpNext(level){return 100+level*level*50;}
 async function makeRankCard(member,data,cfg={},requireBackground=false){
  const W=1920,H=1080,themes={aurora:["#182d5c","#7353bd"],sunset:["#8e3e61","#ed9a4d"],midnight:["#101827","#34445d"],emerald:["#07534e","#30a878"]},colors=themes[cfg.template]||themes.aurora,canvas=createCanvas(W,H),ctx=canvas.getContext("2d");
