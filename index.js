@@ -780,10 +780,25 @@ async function startDiscordGateway() {
         : (Number.isFinite(Number(error?.retryAfter)) && Number(error.retryAfter) > 0
           ? Number(error.retryAfter)
           : 60000);
-      const delayMs = Math.min(30 * 60 * 1000, Math.max(5000, retryAfterMs));
+      const status = Number(error?.status || error?.httpStatus || error?.rawError?.status || 0);
+      // Invalid credentials/permissions must not be retried in a loop: repeated
+      // 401/403 responses can contribute to Discord's invalid-request threshold.
+      if (status === 401 || status === 403) {
+        discordStartupState = "blocked_invalid_credentials_or_permissions";
+        discordRetryAfter = null;
+        console.error("Discord Gateway login stopped after a non-retryable HTTP error. Fix the bot credentials/permissions before restarting:", {
+          status,
+          code: error?.code || null,
+          message: String(error?.message || error).slice(0, 240)
+        });
+        return;
+      }
+      // Respect Discord's full Retry-After value. Capping it at 30 minutes
+      // can cause an early retry while the IP is still temporarily restricted.
+      const delayMs = Math.max(5000, retryAfterMs);
       discordRetryAfter = new Date(Date.now() + delayMs).toISOString();
-      console.error("Discord Gateway login failed; service will retry without exiting:", {
-        status: error?.status || error?.httpStatus || null,
+      console.error("Discord Gateway login failed; service will retry after the provider cooldown:", {
+        status: status || null,
         code: error?.code || null,
         message: String(error?.message || error).slice(0, 240),
         retryAfterSeconds: Math.ceil(delayMs / 1000)
