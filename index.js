@@ -668,33 +668,25 @@ app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{
 });
 app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
   try {
-    // Gateway events keep the channel cache current. Avoid forcing two REST
-    // requests every time the dashboard opens a server or settings module.
     const guildId = String(req.params.guildId);
-    const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId);
+    // The Gateway GUILD_CREATE payload and channel events maintain this cache.
+    // Use it first: forcing a REST refresh on every dashboard open can trigger
+    // Discord 429s and make the browser wait until its request deadline expires.
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
+
     const cachedBefore = guild.channels.cache.size;
-    let fetched = null;
-    let fetchError = "";
-    // Refresh from Discord on every dashboard channel request. Gateway cache can
-    // be empty or stale after startup/reconnect, which otherwise leaves selectors blank.
-    try {
-      fetched = await guild.channels.fetch({ cache: true });
-    } catch (error) {
-      fetchError = error.message || String(error);
-      console.warn("Fresh channel fetch failed for " + guild.name + ":", fetchError);
-    }
-    const source = fetched || guild.channels.cache;
-    const sourceName = fetched ? "fresh-discord-rest" : (guild.channels.cache.size ? "gateway-cache-fallback" : "empty-cache");
-    const channels = [...source.values()]
+    const channels = [...guild.channels.cache.values()]
       .filter(ch => ch && (ch.type === 0 || ch.type === 5) && typeof ch.name === "string")
       .map(ch => ({ id: String(ch.id), name: ch.name, type: ch.type }))
       .sort((a, b) => a.name.localeCompare(b.name));
+
     const diagnostic = {
       count: channels.length,
-      source: sourceName,
+      source: "gateway-cache",
       cacheSize: guild.channels.cache.size,
       cachedBefore,
-      fetchError
+      fetchError: ""
     };
     console.log("Channel list for " + guild.name + ":", JSON.stringify(diagnostic));
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
