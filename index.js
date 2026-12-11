@@ -234,15 +234,23 @@ async function createDynamicWelcomeImage(member,vars,config){
  const requestedFont=String(d.fontFamily||"gg sans").trim().slice(0,64),font=/^[a-zA-Z0-9 _-]{1,64}$/.test(requestedFont)?(requestedFont==="gg sans"?'"gg sans", "Noto Sans", Arial, sans-serif':'"'+requestedFont+'", Arial, sans-serif'):'"gg sans", "Noto Sans", Arial, sans-serif';
  const drawText=(text,xp,yp,size,weight="bold",textColor=color)=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(textColor||"")?textColor:color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)*1.6+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1760);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=8;ctx.strokeStyle=/^#[0-9a-fA-F]{6}$/.test(d.avatarRingColor||"")?d.avatarRingColor:"#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
- const layout=d.layout||"classic",preset=layout==="left"?{ax:24,ay:50,nx:62,ny:43,wx:62,wy:57,cx:62,cy:70}:layout==="right"?{ax:76,ay:50,nx:38,ny:43,wx:38,wy:57,cx:38,cy:70}:layout==="text"?{ax:50,ay:18,nx:50,ny:39,wx:50,wy:54,cx:50,cy:67}:{ax:50,ay:28,nx:50,ny:47,wx:50,wy:59,cx:50,cy:70};
- const avatarOn=d.showAvatar!==false&&layout!=="text",usernameOn=d.showUsername!==false,welcomeTextOn=d.showWelcomeText!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
- if(avatarOn)await drawAvatar(vars.useravatar,d.avatarX??preset.ax,d.avatarY??preset.ay,clamp(d.avatarSize,60,220,100)*1.6,d.avatarShape||"circle");
+ const layout=d.layout||"classic";
+ // Keep the generated PNG positions identical to renderKoyaStyleImagePreview()
+ // in the dashboard. The browser preview intentionally treats Left/Right/Classic
+ // as layout presets, so saved per-element alignment values must not override them.
+ const preset=layout==="left"
+  ?{ax:23,ay:50,nx:62,ny:43,wx:62,wy:53,cx:62,cy:63}
+  :layout==="right"
+   ?{ax:77,ay:50,nx:38,ny:43,wx:38,wy:53,cx:38,cy:63}
+   :{ax:50,ay:34,nx:50,ny:81,wx:50,wy:69,cx:50,cy:91};
+ const avatarOn=d.showAvatar!==false,usernameOn=d.showUsername!==false,welcomeTextOn=d.showWelcomeText!==false,serverOn=!!d.showServerName,serverIconOn=!!d.showServerIcon,countOn=d.showMemberCount!==false;
+ if(avatarOn)await drawAvatar(vars.useravatar,preset.ax,preset.ay,clamp(d.avatarSize,60,220,200)*1.92,d.avatarShape||"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,(d.serverIconSize??72)*1.6,"circle",false);
  
- if(usernameOn)drawText(vars.username,d.usernameX??preset.nx,d.usernameY??preset.ny,clamp(d.usernameSize,12,72,40),"bold",d.usernameColor||color);
- if(welcomeTextOn)drawText(config.headingText||d.headingText||"WELCOME TO THE SERVER",d.welcomeX??preset.wx,d.welcomeY??preset.wy,clamp(d.welcomeSize,12,64,32),"bold",d.titleColor||d.messageColor||color);
+ if(usernameOn)drawText(vars.username,preset.nx,preset.ny,clamp(d.usernameSize,12,72,62),"bold",d.usernameColor||color);
+ if(welcomeTextOn)drawText(config.headingText||d.headingText||"WELCOME TO THE SERVER",preset.wx,preset.wy,clamp(d.welcomeSize,12,64,64),"bold",d.titleColor||d.messageColor||color);
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
- if(countOn)drawText("MEMBER #"+vars.guildmembercount,d.memberCountX??preset.cx,d.memberCountY??preset.cy,clamp(d.memberCountSize,10,48,26),"bold",d.messageColor||color);
+ if(countOn)drawText("MEMBER #"+vars.guildmembercount,preset.cx,preset.cy,clamp(d.memberCountSize,10,48,32),"bold",d.messageColor||color);
  // User-created layers are drawn after the preset layers.
  for(const layer of (Array.isArray(d.customLayers)?d.customLayers.slice(0,30):[])){
   if(!layer||layer.visible===false)continue;
