@@ -247,7 +247,7 @@ async function createDynamicWelcomeImage(member,vars,config){
  if(avatarOn)await drawAvatar(vars.useravatar,preset.ax,preset.ay,clamp(d.avatarSize,60,220,200)*1.92,d.avatarShape||"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,(d.serverIconSize??72)*1.6,"circle",false);
  
- if(usernameOn)drawText(vars.username,preset.nx,preset.ny,clamp(d.usernameSize,12,72,62),"bold",d.usernameColor||d.usernameColor||color);
+ if(usernameOn)drawText(vars.username,preset.nx,preset.ny,clamp(d.usernameSize,12,72,62),"bold",d.usernameColor||color);
  if(welcomeTextOn)drawText(config.headingText||d.headingText||"WELCOME TO THE SERVER",preset.wx,preset.wy,clamp(d.welcomeSize,12,64,64),"bold",d.titleColor||d.messageColor||color);
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
  if(countOn)drawText("MEMBER #"+vars.guildmembercount,preset.cx,preset.cy,clamp(d.memberCountSize,10,48,32),"bold",d.messageColor||color);
