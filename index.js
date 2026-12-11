@@ -667,16 +667,16 @@ app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res
     const cachedBefore = guild.channels.cache.size;
     let fetched = null;
     let fetchError = "";
-    if (!guild.channels.cache.size) {
-      try {
-        fetched = await guild.channels.fetch({ cache: true });
-      } catch (error) {
-        fetchError = error.message || String(error);
-        console.warn("Initial channel fetch failed for " + guild.name + ":", fetchError);
-      }
+    // Refresh from Discord on every dashboard channel request. Gateway cache can
+    // be empty or stale after startup/reconnect, which otherwise leaves selectors blank.
+    try {
+      fetched = await guild.channels.fetch({ cache: true });
+    } catch (error) {
+      fetchError = error.message || String(error);
+      console.warn("Fresh channel fetch failed for " + guild.name + ":", fetchError);
     }
-    const source = guild.channels.cache.size ? guild.channels.cache : (fetched || guild.channels.cache);
-    const sourceName = guild.channels.cache.size ? "gateway-cache" : (fetched && fetched.size ? "initial-discord-rest" : "empty-cache");
+    const source = fetched || guild.channels.cache;
+    const sourceName = fetched ? "fresh-discord-rest" : (guild.channels.cache.size ? "gateway-cache-fallback" : "empty-cache");
     const channels = [...source.values()]
       .filter(ch => ch && (ch.type === 0 || ch.type === 5) && typeof ch.name === "string")
       .map(ch => ({ id: String(ch.id), name: ch.name, type: ch.type }))
