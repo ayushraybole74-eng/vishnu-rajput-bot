@@ -37,7 +37,7 @@ const client = new Client({
   // Keep Discord REST requests bounded and log response metadata without
   // ever printing authorization headers, request bodies, or token values.
   rest: {
-    timeout: 15000,
+    timeout: 9000,
     makeRequest: async (url, init) => {
       const startedAt = Date.now();
       let route = "unknown";
@@ -719,7 +719,7 @@ app.post("/internal/guilds/:guildId/test-welcome", requireSyncSecret, async (req
   try {
     const settings = req.body && req.body.settings || {};
     if (!settings.welcomeChannelId) return res.status(400).json({ error: "Choose a welcome channel first." });
-    const channel = await guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
+    const channel = guild.channels.cache.get(String(settings.welcomeChannelId)) || await guild.channels.fetch(String(settings.welcomeChannelId)).catch(() => null);
     if (!channel || !channel.isTextBased()) return res.status(400).json({ error: "Selected channel is unavailable or is not a text channel." });
     const me = guild.members.me || await guild.members.fetchMe();
     const perms = channel.permissionsFor(me);
@@ -739,12 +739,54 @@ app.post("/internal/guilds/:guildId/test-welcome", requireSyncSecret, async (req
 });
 
 
+app.post("/internal/guilds/:guildId/test-goodbye",requireSyncSecret,async(req,res)=>{
+ const guild=client.guilds.cache.get(String(req.params.guildId));
+ if(!guild)return res.status(404).json({error:"Bot is not in this server."});
+ try{
+  const settings=req.body?.settings||{};
+  if(!settings.goodbyeChannelId)return res.status(400).json({error:"Choose a Goodbye channel first."});
+  const channel=guild.channels.cache.get(String(settings.goodbyeChannelId))||await guild.channels.fetch(String(settings.goodbyeChannelId)).catch(()=>null);
+  if(!channel||!channel.isTextBased())return res.status(400).json({error:"Selected Goodbye channel is unavailable."});
+  const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);
+  const cfg=settings.goodbyeImageConfig||{},dynamicEnabled=!!cfg.dynamicImageEnabled;
+  const outputMode=cfg.outputMode||cfg.dynamicImageDesign?.outputMode||"automatic";
+  const useEmbed=outputMode==="embed"||(outputMode!=="attachment"&&settings.goodbyeEmbed!==false);
+  const required=["ViewChannel","SendMessages"];
+  if(useEmbed)required.push("EmbedLinks");
+  if(dynamicEnabled)required.push("AttachFiles");
+  const missing=required.filter(permission=>!perms?.has(permission));
+  if(missing.length)return res.status(403).json({error:"Bot needs these Goodbye channel permissions: "+missing.join(", ")+"."});
+  const member=guild.members.cache.find(m=>!m.user.bot)||await guild.members.fetch(guild.ownerId);
+  const vars=welcomeVariableValues(guild,member,channel,member.id);
+  const content=applyWelcomeVariables(settings.goodbyeMessage||"Goodbye ${username}.",vars);
+  const welcomeCfg=settings.welcomeEmbedConfig||{},files=[];
+  const image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars));
+  const thumbnail=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars));
+  const footer=applyWelcomeVariables(cfg.footer||guild.name,vars);
+  const footerIcon=safeImageUrl(applyWelcomeVariables(cfg.footerIcon||"",vars));
+  if(dynamicEnabled){
+   const dynamicConfig={...welcomeCfg,...cfg,dynamicImageDesign:cfg.dynamicImageDesign||welcomeCfg.dynamicImageDesign||{},dynamicImageBackground:image||cfg.dynamicImageBackground||cfg.image||"",headingText:cfg.dynamicImageDesign?.headingText||"GOODBYE FROM THE SERVER"};
+   files.push(await createDynamicWelcomeImage(member,vars,dynamicConfig));
+  }
+  if(useEmbed){
+   const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
+   const embed=new EmbedBuilder().setColor(color).setTitle("Goodbye!").setDescription(content.slice(0,4096));
+   if(dynamicEnabled)embed.setImage("attachment://welcome-card.png");else if(image)embed.setImage(image);
+   if(thumbnail)embed.setThumbnail(thumbnail);
+   if(footer)embed.setFooter({text:footer.slice(0,2048),...(footerIcon?{iconURL:footerIcon}:{})});
+   if(cfg.timestamp!==false)embed.setTimestamp();
+   await channel.send({embeds:[embed],files,allowedMentions:{parse:[]}});
+  }else await channel.send({content:content.slice(0,2000),files,allowedMentions:{parse:[]}});
+  res.json({ok:true});
+ }catch(error){console.error("Goodbye test failed:",error);res.status(502).json({error:error.message||"Could not send Goodbye test."});}
+});
+
 app.post("/internal/guilds/:guildId/test-level-card",requireSyncSecret,async(req,res)=>{
  const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});
- try{const cfg=req.body?.leveling||{};if(!cfg.channelId)return res.status(400).json({error:"Choose a Level Up announcement channel first."});const channel=await guild.channels.fetch(String(cfg.channelId)).catch(()=>null);if(!channel||!channel.isTextBased())return res.status(400).json({error:"Selected Level Up channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);if(!perms?.has("ViewChannel")||!perms?.has("SendMessages")||!perms?.has("AttachFiles"))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Attach Files permissions in the Level Up channel."});const member=guild.members.cache.find(m=>!m.user.bot)||await guild.members.fetch(guild.ownerId);const file=await makeRankCard(member,{level:12,xp:1250,rank:4},cfg,true);await channel.send({content:"🧪 **Rank Card Preview**",files:[file],allowedMentions:{parse:[]}});res.json({ok:true});}catch(error){console.error("Level card test failed:",error);res.status(500).json({error:error.message||"Could not send rank-card test."});}
+ try{const cfg=req.body?.leveling||{};if(!cfg.channelId)return res.status(400).json({error:"Choose a Level Up announcement channel first."});const channel=guild.channels.cache.get(String(cfg.channelId))||await guild.channels.fetch(String(cfg.channelId)).catch(()=>null);if(!channel||!channel.isTextBased())return res.status(400).json({error:"Selected Level Up channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);if(!perms?.has("ViewChannel")||!perms?.has("SendMessages")||!perms?.has("AttachFiles"))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Attach Files permissions in the Level Up channel."});const member=guild.members.cache.find(m=>!m.user.bot)||await guild.members.fetch(guild.ownerId);const file=await makeRankCard(member,{level:12,xp:1250,rank:4},cfg,true);await channel.send({content:"🧪 **Rank Card Preview**",files:[file],allowedMentions:{parse:[]}});res.json({ok:true});}catch(error){console.error("Level card test failed:",error);res.status(500).json({error:error.message||"Could not send rank-card test."});}
 });
-app.post("/internal/guilds/:guildId/test-youtube",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.youtubeDestinationId)return res.status(400).json({error:"Choose a YouTube notification channel first."});const ch=await guild.channels.fetch(s.youtubeDestinationId).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected YouTube channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions so Discord can show the native YouTube preview."});const source=String(s.youtubeChannelUrl||"YouTube Channel").split("/").filter(Boolean).pop()||"YouTube Channel";const title="Sample YouTube video preview",url="https://www.youtube.com/watch?v=M7lc1UVf-VE";let content=String(s.youtubeMessage||"📢 **{channel}** uploaded a new video!\\n**{video.title}**\\n{video.url}");content=content.replaceAll("{channel}",source).replaceAll("{video.title}",title).replaceAll("{video.url}",url);if(!content.includes(url))content+="\\n"+url;await ch.send({content:content.slice(0,1900),allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"YouTube preview failed: "+e.message});}});
-app.post("/internal/guilds/:guildId/test-kick",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.kickDestinationId)return res.status(400).json({error:"Choose a Kick notification channel first."});const ch=await guild.channels.fetch(s.kickDestinationId).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected Kick channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions."});const raw=String(s.kickChannelUrl||"username").trim();const slug=raw.split("/").filter(Boolean).pop().replace(/^@/,"")||"username";const link="https://kick.com/"+slug;let data={};try{const response=await fetch("https://kick.com/api/v2/channels/"+encodeURIComponent(slug),{headers:{"User-Agent":"Mozilla/5.0","Accept":"application/json"},signal:AbortSignal.timeout(8000)});if(response.ok)data=await response.json();}catch{}const stream=data.livestream||null;const thumbnail=stream?.thumbnail?.url||stream?.thumbnail||data.user?.profile_pic||data.profile_pic||"";const title=String(stream?.session_title||stream?.title||"Sample Kick live preview");const streamer=String(data.user?.username||data.slug||slug);const category=String(stream?.categories?.[0]?.name||stream?.category?.name||"Live");const viewers=Number(stream?.viewer_count??stream?.viewers??1250);const started=stream?.started_at?new Date(stream.started_at).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"}):"Just now";const vars={channel:String(data.slug||slug),title,url:link,viewers:String(viewers),category,streamer,thumbnail:String(thumbnail||""),startedat:started};let content=String(s.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{category} · {viewers} viewers\\n{url}");for(const [key,value] of Object.entries(vars))content=content.replaceAll("{"+key+"}",String(value));const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+streamer+"** is live on Kick.\\n**Category:** "+category+"\\n**Viewers:** "+viewers+"\\n**Started:** "+started);if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));embed.setTimestamp();const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel("Watch Live").setStyle(ButtonStyle.Link).setURL(link));await ch.send({content:content.slice(0,1900),embeds:[embed],components:[row],allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"Kick preview failed: "+e.message});}});
+app.post("/internal/guilds/:guildId/test-youtube",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.youtubeDestinationId)return res.status(400).json({error:"Choose a YouTube notification channel first."});const ch=guild.channels.cache.get(String(s.youtubeDestinationId))||await guild.channels.fetch(String(s.youtubeDestinationId)).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected YouTube channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions so Discord can show the native YouTube preview."});const source=String(s.youtubeChannelUrl||"YouTube Channel").split("/").filter(Boolean).pop()||"YouTube Channel";const title="Sample YouTube video preview",url="https://www.youtube.com/watch?v=M7lc1UVf-VE";let content=String(s.youtubeMessage||"📢 **{channel}** uploaded a new video!\\n**{video.title}**\\n{video.url}");content=content.replaceAll("{channel}",source).replaceAll("{video.title}",title).replaceAll("{video.url}",url);if(!content.includes(url))content+="\\n"+url;await ch.send({content:content.slice(0,1900),allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"YouTube preview failed: "+e.message});}});
+app.post("/internal/guilds/:guildId/test-kick",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.kickDestinationId)return res.status(400).json({error:"Choose a Kick notification channel first."});const ch=guild.channels.cache.get(String(s.kickDestinationId))||await guild.channels.fetch(String(s.kickDestinationId)).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected Kick channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions."});const raw=String(s.kickChannelUrl||"username").trim();const slug=raw.split("/").filter(Boolean).pop().replace(/^@/,"")||"username";const link="https://kick.com/"+slug;const thumbnail="";const title="Sample Kick live preview";const streamer=slug;const category="Live";const viewers=1250;const started="Just now";const vars={channel:slug,title,url:link,viewers:String(viewers),category,streamer,thumbnail,startedat:started};let content=String(s.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{category} · {viewers} viewers\\n{url}");for(const [key,value] of Object.entries(vars))content=content.replaceAll("{"+key+"}",String(value));const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+streamer+"** is live on Kick.\\n**Category:** "+category+"\\n**Viewers:** "+viewers+"\\n**Started:** "+started);if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));embed.setTimestamp();const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel("Watch Live").setStyle(ButtonStyle.Link).setURL(link));await ch.send({content:content.slice(0,1900),embeds:[embed],components:[row],allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"Kick preview failed: "+e.message});}});
 
 app.listen(port, "0.0.0.0", () => console.log(`Bot API running on port ${port}`));
 console.log("Runtime:", process.version, "Platform:", process.platform, "Architecture:", process.arch);
