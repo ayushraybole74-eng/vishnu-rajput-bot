@@ -94,7 +94,43 @@ function registerLocalFonts(){
     }
   }catch(error){console.warn("Local font directory could not be read:",error.message);}
 }
+
 registerLocalFonts();
+
+// The dashboard loads Anton from Google Fonts in the browser preview. The bot
+// must register the same font before drawing PNG cards; otherwise Skia may
+// silently fall back to a serif system font on the hosting container.
+let antonFontLoadPromise = null;
+async function ensureDynamicWelcomeFont(requestedFamily) {
+  const family = String(requestedFamily || "").trim();
+  if (!family) return "Arial";
+  if (registeredFontFamilies.has(family) || GlobalFonts.has?.(family)) return family;
+
+  if (family.toLowerCase() === "anton") {
+    if (!antonFontLoadPromise) {
+      antonFontLoadPromise = (async () => {
+        const url = "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf";
+        const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error("Anton font download returned HTTP " + response.status);
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (!bytes.length || bytes.length > 1024 * 1024) throw new Error("Anton font download size was invalid");
+        if (!GlobalFonts.register(bytes, "Anton")) throw new Error("Canvas could not register Anton font");
+        registeredFontFamilies.add("Anton");
+        console.log("Registered welcome font: Anton");
+      })().catch(error => {
+        console.warn("Could not load Anton font; using Arial fallback:", error.message);
+        return false;
+      });
+    }
+    await antonFontLoadPromise;
+    if (registeredFontFamilies.has("Anton") || GlobalFonts.has?.("Anton")) return "Anton";
+  }
+
+  // Never let an unavailable custom font silently become the host's serif
+  // default. Arial keeps the generated image in the same sans-serif style.
+  return "Arial";
+}
+
 
 
 function requireSyncSecret(req, res, next) {
@@ -231,7 +267,10 @@ async function createDynamicWelcomeImage(member,vars,config){
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180)*1.6,sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
  const color=/^#[0-9a-fA-F]{6}$/.test(d.textColor||d.fontColor||"")?(d.textColor||d.fontColor):"#ffffff";
- const requestedFont=String(d.fontFamily||"gg sans").trim().slice(0,64),font=/^[a-zA-Z0-9 _-]{1,64}$/.test(requestedFont)?(requestedFont==="gg sans"?'"gg sans", "Noto Sans", Arial, sans-serif':'"'+requestedFont+'", Arial, sans-serif'):'"gg sans", "Noto Sans", Arial, sans-serif';
+ const requestedFont=String(d.fontFamily||"gg sans").trim().slice(0,64);
+ const safeRequestedFont=/^[a-zA-Z0-9 _-]{1,64}$/.test(requestedFont)?requestedFont:"Arial";
+ const actualFont=await ensureDynamicWelcomeFont(safeRequestedFont);
+ const font='"'+actualFont+'", Arial, sans-serif';
  const drawText=(text,xp,yp,size,weight="bold",textColor=color)=>{ctx.save();ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(textColor||"")?textColor:color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+clamp(size,8,120,28)*1.6+"px "+font;ctx.fillText(String(text||"").slice(0,100),px(xp,50),py(yp,50),1760);ctx.restore();};
  const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.clip();ctx.drawImage(im,left,top,w,w);ctx.restore();if(border){ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,Math.max(6,w*.16));else ctx.rect(left,top,w,w);ctx.lineWidth=8;ctx.strokeStyle=/^#[0-9a-fA-F]{6}$/.test(d.avatarRingColor||"")?d.avatarRingColor:"#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
  const layout=d.layout||"classic";
