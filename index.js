@@ -131,7 +131,9 @@ async function ensureDynamicWelcomeFont(requestedFamily) {
   return "Arial";
 }
 
-
+// Start loading the dashboard default font during service startup so the first
+// dynamic-image test does not pay the external font download latency.
+void ensureDynamicWelcomeFont("Anton");
 
 function requireSyncSecret(req, res, next) {
   const a = Buffer.from(String(req.get("x-bot-sync-secret") || ""));
