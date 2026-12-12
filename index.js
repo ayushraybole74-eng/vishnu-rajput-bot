@@ -140,7 +140,7 @@ async function checkYouTubeUploads(){
       if(!previous){youtubeLastVideo.set(key,entries[0].id);continue;}
       const fresh=[];
       for(const item of entries){if(item.id===previous)break;fresh.push(item);}
-      const channel=await client.channels.fetch(settings.youtubeDestinationId).catch(()=>null);
+      const channel=client.channels.cache.get(String(settings.youtubeDestinationId))||await client.channels.fetch(settings.youtubeDestinationId).catch(()=>null);
       if(channel&&channel.isTextBased()){
         const feedName=(xml.match(/<author>[\s\S]*?<name>([\s\S]*?)<[/]name>/)||[])[1]||"YouTube";
         const sourceName=feedName.replace(/&amp;/g,"&").replace(/&quot;/g,String.fromCharCode(34)).replace(/&lt;/g,"<").replace(/&gt;/g,">");
@@ -171,7 +171,7 @@ async function checkKickLive(){
    const live=!!stream;
    const key=guildId+":"+slug,previous=kickLastLive.get(key);
    if(live&&previous!==true){
-    const channel=await client.channels.fetch(settings.kickDestinationId).catch(()=>null);
+    const channel=client.channels.cache.get(String(settings.kickDestinationId))||await client.channels.fetch(settings.kickDestinationId).catch(()=>null);
     if(channel&&channel.isTextBased()){
      const title=String(stream.session_title||stream.title||"Live on Kick").slice(0,250);
      const link="https://kick.com/"+slug;
@@ -294,9 +294,11 @@ async function renderGifWithOverlay(url,member,vars,config){
  }
  encoder.finish();return Buffer.from(encoder.out.getData());
 }
-async function sendWelcome(channel,guild,settings,userId,isTest=false){
- const member=userId?await guild.members.fetch(userId).catch(()=>null):null,vars=welcomeVariableValues(guild,member,channel,userId),message=applyWelcomeVariables(settings.welcomeMessage,vars);
+async function sendWelcome(channel,guild,settings,userId,isTest=false,providedMember=null){
  const config=settings.welcomeEmbedConfig||{},files=[],dynamicEnabled=!!config.dynamicImageEnabled;
+ // Prefer Gateway/member cache. A REST member lookup is only needed when a dynamic image needs profile data.
+ const member=userId?(providedMember||guild.members.cache.get(String(userId))||(dynamicEnabled?await guild.members.fetch(String(userId)).catch(()=>null):null)):null;
+ const vars=welcomeVariableValues(guild,member,channel,userId),message=applyWelcomeVariables(settings.welcomeMessage,vars);
  if(dynamicEnabled){
   if(!member)throw new Error("Could not load a sample member for the Dynamic Image. Please retry the test.");
   files.push(await createDynamicWelcomeImage(member,vars,config));
@@ -353,8 +355,8 @@ client.on("guildMemberAdd", async member => {
   try {
     const settings = getSettings(member.guild.id);
     if (settings.welcomeEnabled && settings.welcomeChannelId) {
-      const channel = await member.guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
-      if (channel && channel.isTextBased()) await sendWelcome(channel, member.guild, settings, member.id, false);
+      const channel = member.guild.channels.cache.get(String(settings.welcomeChannelId)) || await member.guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
+      if (channel && channel.isTextBased()) await sendWelcome(channel, member.guild, settings, member.id, false, member);
     }
   } catch (error) {
     console.error("Welcome event error:", error);
@@ -403,7 +405,7 @@ client.on("guildMemberRemove", async member => {
   try {
     const settings = getSettings(member.guild.id);
     if (!settings.goodbyeEnabled || !settings.goodbyeChannelId) return;
-    const channel = await member.guild.channels.fetch(settings.goodbyeChannelId).catch(() => null);
+    const channel = member.guild.channels.cache.get(String(settings.goodbyeChannelId)) || await member.guild.channels.fetch(settings.goodbyeChannelId).catch(() => null);
     if (!channel || !channel.isTextBased()) return;
     const vars=welcomeVariableValues(member.guild,member,channel,member.id);
     const content=applyWelcomeVariables(settings.goodbyeMessage||"Goodbye ${username}.",vars);
