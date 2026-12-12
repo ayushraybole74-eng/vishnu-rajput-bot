@@ -37,7 +37,7 @@ const client = new Client({
   // Keep Discord REST requests bounded and log response metadata without
   // ever printing authorization headers, request bodies, or token values.
   rest: {
-    timeout: 9000,
+    timeout: 20000,
     makeRequest: async (url, init) => {
       const startedAt = Date.now();
       let route = "unknown";
