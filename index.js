@@ -262,9 +262,29 @@ async function createDynamicWelcomeImage(member,vars,config){
  const clamp=(v,min,max,def)=>Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):def));
  const px=(v,def)=>clamp(v,0,100,def)*19.2,py=(v,def)=>clamp(v,0,100,def)*10.8;
   if(!config.overlayOnly){
-   const baseColor=/^#[0-9a-fA-F]{6}$/.test(d.backgroundColor||"")?d.backgroundColor:"#111827",gradient=ctx.createLinearGradient(0,0,1920,1080);gradient.addColorStop(0,baseColor);gradient.addColorStop(1,"#3446a5");ctx.fillStyle=gradient;ctx.fillRect(0,0,1920,1080);
-   const bg=safeImageUrl(config.dynamicImageBackground||config.image);if(bg){try{const im=await loadImage(bg),scale=Math.max(1920/im.width,1080/im.height),w=im.width*scale,h=im.height*scale;ctx.drawImage(im,(1920-w)/2,(1080-h)/2,w,h);}catch(e){console.warn("Dynamic background load failed:",e.message);}}
-   const oc=/^#[0-9a-fA-F]{6}$/.test(d.overlayColor||"")?d.overlayColor:"#080c1c",oa=clamp(d.overlayOpacity,0,85,42)/100,orr=parseInt(oc.slice(1,3),16),ogg=parseInt(oc.slice(3,5),16),obb=parseInt(oc.slice(5,7),16);ctx.fillStyle="rgba("+orr+","+ogg+","+obb+","+oa+")";ctx.fillRect(0,0,1920,1080);
+   const baseColor=/^#[0-9a-fA-F]{6}$/.test(d.backgroundColor||"")?d.backgroundColor:"#243c63";
+   const bg=safeImageUrl(config.dynamicImageBackground||config.image);
+   if(bg){
+    try{
+     const im=await loadImage(bg),scale=Math.max(1920/im.width,1080/im.height),w=im.width*scale,h=im.height*scale;
+     ctx.drawImage(im,(1920-w)/2,(1080-h)/2,w,h);
+    }catch(e){console.warn("Dynamic background load failed:",e.message);}
+   }else{
+    const fallback=ctx.createLinearGradient(0,0,1920,1080);
+    fallback.addColorStop(0,baseColor);fallback.addColorStop(.55,"#4267a6");fallback.addColorStop(1,"#17243a");
+    ctx.fillStyle=fallback;ctx.fillRect(0,0,1920,1080);
+   }
+   // Mirror the dashboard preview's top-to-bottom colour overlay, rather than
+   // applying one flat tint across the entire background.
+   const oc=/^#[0-9a-fA-F]{6}$/.test(d.overlayColor||"")?d.overlayColor:"#080c1c";
+   const oa=clamp(d.overlayOpacity,0,100,42)/100;
+   const rgba=(alpha)=>"rgba("+parseInt(oc.slice(1,3),16)+","+parseInt(oc.slice(3,5),16)+","+parseInt(oc.slice(5,7),16)+","+alpha+")";
+   const overlay=ctx.createLinearGradient(0,0,0,1080);
+   overlay.addColorStop(0,rgba(oa));overlay.addColorStop(1,rgba(oa*.38));
+   ctx.fillStyle=overlay;ctx.fillRect(0,0,1920,1080);
+   const shade=ctx.createLinearGradient(0,0,0,1080);
+   shade.addColorStop(0,"rgba(4,8,18,.08)");shade.addColorStop(1,"rgba(4,8,18,.32)");
+   ctx.fillStyle=shade;ctx.fillRect(0,0,1920,1080);
   }else ctx.clearRect(0,0,1920,1080);
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180)*1.6,sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
@@ -288,7 +308,7 @@ async function createDynamicWelcomeImage(member,vars,config){
  if(avatarOn)await drawAvatar(vars.useravatar,preset.ax,preset.ay,clamp(d.avatarSize,60,220,200)*1.92,d.avatarShape||"circle");
  if(serverIconOn)await drawAvatar(vars.guildicon,d.serverIconX??12,d.serverIconY??12,(d.serverIconSize??72)*1.6,"circle",false);
  
- if(usernameOn)drawText(vars.username,preset.nx,preset.ny,clamp(d.usernameSize,12,72,62),"bold",d.usernameColor||color);
+ if(usernameOn)drawText(String(vars.username||"NewMember").toUpperCase(),preset.nx,preset.ny,clamp(d.usernameSize,12,72,62),"bold",d.usernameColor||color);
  if(welcomeTextOn)drawText(config.headingText||d.headingText||"WELCOME TO THE SERVER",preset.wx,preset.wy,clamp(d.welcomeSize,12,64,64),"bold",d.titleColor||d.messageColor||color);
  if(serverOn)drawText(vars.guildname,d.serverNameX??50,d.serverNameY??12,d.serverNameSize??30);
  if(countOn)drawText("MEMBER #"+vars.guildmembercount,preset.cx,preset.cy,clamp(d.memberCountSize,10,48,32),"bold",d.messageColor||color);
