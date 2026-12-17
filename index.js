@@ -289,7 +289,7 @@ async function createDynamicWelcomeImage(member,vars,config){
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180)*1.6,sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
  const color=/^#[0-9a-fA-F]{6}$/.test(d.textColor||d.fontColor||"")?(d.textColor||d.fontColor):"#ffffff";
- const requestedFont=String(d.fontFamily||"gg sans").trim().slice(0,64);
+ const requestedFont=String(d.fontFamily||"Anton").trim().slice(0,64);
  const safeRequestedFont=/^[a-zA-Z0-9 _-]{1,64}$/.test(requestedFont)?requestedFont:"Arial";
  const actualFont=await ensureDynamicWelcomeFont(safeRequestedFont);
  const font='"'+actualFont+'", Arial, sans-serif';
