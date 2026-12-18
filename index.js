@@ -442,14 +442,46 @@ client.on("guildMemberAdd", async member => {
 
 async function applyJoinRoles(member) {
   const settings=getSettings(member.guild.id);
-  if(!Array.isArray(settings.joinRoleIds)||!settings.joinRoleIds.length)return;
-  if(settings.joinWaitScreening && member.pending)return;
-  if(settings.joinDelayEnabled) await new Promise(resolve=>setTimeout(resolve,Math.max(1,Math.min(3600,Number(settings.joinDelaySeconds)||10))*1000));
-  const me=member.guild.members.me||await member.guild.members.fetchMe();
-  for(const roleId of settings.joinRoleIds){
-    const role=member.guild.roles.cache.get(roleId);
-    if(role && role.position<me.roles.highest.position && !member.roles.cache.has(roleId)){
-      await member.roles.add(role).catch(error=>console.warn("Join role failed:",error.message));
+  const roleIds=Array.isArray(settings.joinRoleIds)?[...new Set(settings.joinRoleIds.map(String))]:[];
+  if(!roleIds.length)return;
+  if(settings.joinWaitScreening!==false && member.pending)return;
+
+  if(settings.joinDelayEnabled){
+    const delaySeconds=Math.max(1,Math.min(3600,Number(settings.joinDelaySeconds)||10));
+    await new Promise(resolve=>setTimeout(resolve,delaySeconds*1000));
+  }
+
+  // Refresh the member after screening/delay so we don't rely on stale state.
+  const guild=member.guild;
+  const currentMember=await guild.members.fetch(member.id).catch(()=>null);
+  if(!currentMember){
+    console.warn("Join Roles skipped: member is no longer in the server.",{guildId:guild.id,memberId:member.id});
+    return;
+  }
+  if(settings.joinWaitScreening!==false && currentMember.pending)return;
+
+  const me=guild.members.me||await guild.members.fetchMe();
+  if(!me.permissions.has("ManageRoles")){
+    console.warn("Join Roles cannot assign roles: bot is missing Manage Roles permission.",{guildId:guild.id});
+    return;
+  }
+
+  for(const roleId of roleIds){
+    try{
+      const role=guild.roles.cache.get(roleId)||await guild.roles.fetch(roleId).catch(()=>null);
+      if(!role){
+        console.warn("Join Roles skipped: configured role was not found.",{guildId:guild.id,roleId});
+        continue;
+      }
+      if(role.id===guild.id||role.managed||role.position>=me.roles.highest.position){
+        console.warn("Join Roles skipped: role is managed or is not below the bot's highest role.",{guildId:guild.id,roleId,roleName:role.name});
+        continue;
+      }
+      if(currentMember.roles.cache.has(roleId))continue;
+      await currentMember.roles.add(role,"Configured Join Roles assignment");
+      console.log("Join role assigned:",{guildId:guild.id,memberId:currentMember.id,roleId});
+    }catch(error){
+      console.warn("Join role assignment failed:",{guildId:guild.id,memberId:currentMember.id,roleId,message:error.message});
     }
   }
 }
@@ -846,7 +878,7 @@ app.post("/internal/guilds/:guildId/test-goodbye",requireSyncSecret,async(req,re
 
 app.post("/internal/guilds/:guildId/test-level-card",requireSyncSecret,async(req,res)=>{
  const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});
- try{const cfg=req.body?.leveling||{};if(!cfg.channelId)return res.status(400).json({error:"Choose a Level Up announcement channel first."});const channel=guild.channels.cache.get(String(cfg.channelId))||await guild.channels.fetch(String(cfg.channelId)).catch(()=>null);if(!channel||!channel.isTextBased())return res.status(400).json({error:"Selected Level Up channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);if(!perms?.has("ViewChannel")||!perms?.has("SendMessages")||!perms?.has("AttachFiles"))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Attach Files permissions in the Level Up channel."});const member=guild.members.cache.find(m=>!m.user.bot)||await guild.members.fetch(guild.ownerId);const file=await makeRankCard(member,{level:12,xp:1250,rank:4},cfg,true);await channel.send({content:"🧪 **Rank Card Preview**",files:[file],allowedMentions:{parse:[]}});res.json({ok:true});}catch(error){console.error("Level card test failed:",error);res.status(500).json({error:error.message||"Could not send rank-card test."});}
+ try{const cfg=req.body?.leveling||{};if(!cfg.channelId)return res.status(400).json({error:"Choose a Level Up announcement channel first."});const channel=guild.channels.cache.get(String(cfg.channelId))||await guild.channels.fetch(String(cfg.channelId)).catch(()=>null);if(!channel||!channel.isTextBased())return res.status(400).json({error:"Selected Level Up channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);if(!perms?.has("ViewChannel")||!perms?.has("SendMessages")||!perms?.has("AttachFiles"))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Attach Files permissions in the Level Up channel."});const userId=String(req.body?.userId||"");if(!/^\\d{17,20}$/.test(userId))return res.status(400).json({error:"Log in with Discord again to create your personal rank-card preview."});const member=await guild.members.fetch(userId).catch(()=>null);if(!member)return res.status(404).json({error:"Your logged-in Discord account is not a member of this server."});const file=await makeRankCard(member,{level:12,xp:1250,rank:4},cfg,true);await channel.send({content:"🧪 **Rank Card Preview**",files:[file],allowedMentions:{parse:[]}});res.json({ok:true});}catch(error){console.error("Level card test failed:",error);res.status(500).json({error:error.message||"Could not send rank-card test."});}
 });
 app.post("/internal/guilds/:guildId/test-youtube",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.youtubeDestinationId)return res.status(400).json({error:"Choose a YouTube notification channel first."});const ch=guild.channels.cache.get(String(s.youtubeDestinationId))||await guild.channels.fetch(String(s.youtubeDestinationId)).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected YouTube channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions so Discord can show the native YouTube preview."});const source=String(s.youtubeChannelUrl||"YouTube Channel").split("/").filter(Boolean).pop()||"YouTube Channel";const title="Sample YouTube video preview",url="https://www.youtube.com/watch?v=M7lc1UVf-VE";let content=String(s.youtubeMessage||"📢 **{channel}** uploaded a new video!\\n**{video.title}**\\n{video.url}");content=content.replaceAll("{channel}",source).replaceAll("{video.title}",title).replaceAll("{video.url}",url);if(!content.includes(url))content+="\\n"+url;await ch.send({content:content.slice(0,1900),allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"YouTube preview failed: "+e.message});}});
 app.post("/internal/guilds/:guildId/test-kick",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const s=req.body?.settings||{};if(!s.kickDestinationId)return res.status(400).json({error:"Choose a Kick notification channel first."});const ch=guild.channels.cache.get(String(s.kickDestinationId))||await guild.channels.fetch(String(s.kickDestinationId)).catch(()=>null);if(!ch||!ch.isTextBased())return res.status(400).json({error:"Selected Kick channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe();const p=ch.permissionsFor(me);if(!p?.has(["ViewChannel","SendMessages","EmbedLinks"]))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Embed Links permissions."});const raw=String(s.kickChannelUrl||"username").trim();const slug=raw.split("/").filter(Boolean).pop().replace(/^@/,"")||"username";const link="https://kick.com/"+slug;const thumbnail="";const title="Sample Kick live preview";const streamer=slug;const category="Live";const viewers=1250;const started="Just now";const vars={channel:slug,title,url:link,viewers:String(viewers),category,streamer,thumbnail,startedat:started};let content=String(s.kickMessage||"🔴 **{channel}** is live on Kick!\\n**{title}**\\n{category} · {viewers} viewers\\n{url}");for(const [key,value] of Object.entries(vars))content=content.replaceAll("{"+key+"}",String(value));const embed=new EmbedBuilder().setColor(0x53FC18).setTitle(title).setURL(link).setDescription("**"+streamer+"** is live on Kick.\\n**Category:** "+category+"\\n**Viewers:** "+viewers+"\\n**Started:** "+started);if(safeImageUrl(thumbnail))embed.setImage(safeImageUrl(thumbnail));embed.setTimestamp();const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel("Watch Live").setStyle(ButtonStyle.Link).setURL(link));await ch.send({content:content.slice(0,1900),embeds:[embed],components:[row],allowedMentions:{parse:[]}});res.json({ok:true});}catch(e){res.status(500).json({error:"Kick preview failed: "+e.message});}});
