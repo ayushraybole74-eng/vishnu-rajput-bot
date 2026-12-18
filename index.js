@@ -567,13 +567,14 @@ async function makeRankCard(member,data,cfg={},requireBackground=false){
  if(requireBackground&&cfg.backgroundImage&&!backgroundDrawn)throw new Error("Selected background image could not be loaded. Choose another image or use a direct HTTPS image URL.");
  if(!backgroundDrawn){const gradient=ctx.createLinearGradient(0,0,W,H);gradient.addColorStop(0,colors[0]);gradient.addColorStop(1,colors[1]);ctx.fillStyle=gradient;ctx.fillRect(0,0,W,H);}
  if(cfg.overlay==="dark"||cfg.overlay==="light"){ctx.fillStyle=cfg.overlay==="dark"?"rgba(0,0,0,1)":"rgba(255,255,255,1)";ctx.globalAlpha=Math.max(0,Math.min(100,Number(cfg.overlayOpacity??35)))/100;ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;}
- const layout=cfg.layout==="right"?"right":"left",avatarX=layout==="right"?1640:280,textX=layout==="right"?130:560,levelX=layout==="right"?1320:1430;
- try{const avatar=await loadImage(member.displayAvatarURL({extension:"png",size:512}));ctx.save();ctx.beginPath();ctx.arc(avatarX,540,220,0,Math.PI*2);ctx.clip();ctx.drawImage(avatar,avatarX-220,320,440,440);ctx.restore();ctx.lineWidth=16;ctx.strokeStyle="rgba(255,255,255,.8)";ctx.beginPath();ctx.arc(avatarX,540,228,0,Math.PI*2);ctx.stroke();}catch{}
- const font=/^[a-zA-Z0-9 ,_-]{1,40}$/.test(cfg.font||"Arial")?cfg.font:"Arial",color=cfg.textColor||"#ffffff";
- ctx.fillStyle=color;ctx.font="bold 76px "+font;ctx.fillText(String(member.displayName||member.user.username).slice(0,22),textX,420,layout==="right"?1050:820);
- ctx.font="bold 68px "+font;ctx.fillStyle=color;ctx.fillText("LEVEL "+Number(data.level||0),textX,535,layout==="right"?1050:820);
- ctx.font="bold 48px "+font;ctx.fillStyle=cfg.rankColor||color;ctx.fillText("RANK #"+String(Number(data.rank)||4).padStart(2,"0"),textX,635,layout==="right"?1050:820);
- const next=xpNext(Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0),barX=textX,barWidth=layout==="right"?950:820,barY=740,barHeight=42;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,barY,barWidth,barHeight,21);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,barY,barWidth*Math.min(1,xp/Math.max(1,next)),barHeight,21);ctx.fill();ctx.fillStyle=color;ctx.font="40px "+font;ctx.fillText(xp.toLocaleString()+" / "+next.toLocaleString()+" XP",barX,865);
+ const layout=cfg.layout==="right"?"right":"left",avatarX=layout==="right"?1600:320,textX=layout==="right"?120:650,textWidth=1120;
+ try{const avatar=await loadImage(member.displayAvatarURL({extension:"png",size:1024}));ctx.save();ctx.beginPath();ctx.arc(avatarX,520,270,0,Math.PI*2);ctx.clip();ctx.drawImage(avatar,avatarX-270,250,540,540);ctx.restore();ctx.lineWidth=18;ctx.strokeStyle="rgba(255,255,255,.88)";ctx.beginPath();ctx.arc(avatarX,520,282,0,Math.PI*2);ctx.stroke();}catch(error){console.warn("Level card avatar could not load:",error.message);}
+ const font=/^[a-zA-Z0-9 ,_-]{1,40}$/.test(cfg.font||"Arial")?cfg.font:"Arial",color=cfg.textColor||"#ffffff",username=String(member.displayName||member.user.username||"Member").slice(0,28),memberCount=Math.max(0,Number(member.guild?.memberCount)||0);
+ ctx.save();ctx.shadowColor="rgba(0,0,0,.35)";ctx.shadowBlur=10;ctx.fillStyle=color;ctx.font="900 112px "+font;ctx.fillText(username,textX,385,textWidth);
+ ctx.shadowBlur=0;ctx.font="bold 78px "+font;ctx.fillText("LEVEL "+Number(data.level||0),textX,525,textWidth);
+ ctx.font="bold 62px "+font;ctx.fillStyle=cfg.rankColor||color;ctx.fillText("RANK #"+String(Number(data.rank)||4).padStart(2,"0"),textX,640,textWidth);
+ ctx.font="bold 54px "+font;ctx.fillStyle=color;ctx.fillText("SERVER MEMBERS  "+memberCount.toLocaleString(),textX,745,textWidth);
+ const next=xpNext(Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0),barX=textX,barWidth=textWidth,barY=825,barHeight=48;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,barY,barWidth,barHeight,24);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,barY,barWidth*Math.min(1,xp/Math.max(1,next)),barHeight,24);ctx.fill();ctx.fillStyle=color;ctx.font="bold 42px "+font;ctx.fillText(xp.toLocaleString()+" / "+next.toLocaleString()+" XP",barX,945,textWidth);ctx.restore();
  return new AttachmentBuilder(canvas.toBuffer("image/png"),{name:"rank-card.png"});
 }
 async function processLevelMessage(message,settings){
