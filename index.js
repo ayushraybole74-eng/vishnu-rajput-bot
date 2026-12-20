@@ -126,8 +126,34 @@ async function ensureDynamicWelcomeFont(requestedFamily) {
     if (registeredFontFamilies.has("Anton") || GlobalFonts.has?.("Anton")) return "Anton";
   }
 
-  // Never let an unavailable custom font silently become the host's serif
-  // default. Arial keeps the generated image in the same sans-serif style.
+  // Load other selected Google Fonts as TTF so the server-side canvas can
+  // render the same family selected in the dashboard.
+  try {
+    const familyQuery = encodeURIComponent(family.replace(/ /g, "+"));
+    const cssResponse = await fetch("https://fonts.googleapis.com/css?family=" + familyQuery + ":400,700,900", {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; MSIE 8.0; Windows NT 6.1; Trident/4.0)" },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (cssResponse.ok) {
+      const css = await cssResponse.text();
+      const urls = [...css.matchAll(/src:\\s*url\\((https:\\/\\/[^)]+)\\)\\s*format\\(['"]truetype['"]\\)/gi)];
+      const fontUrl = urls[0]?.[1];
+      if (fontUrl) {
+        const fontResponse = await fetch(fontUrl, { signal: AbortSignal.timeout(10000) });
+        if (fontResponse.ok) {
+          const bytes = Buffer.from(await fontResponse.arrayBuffer());
+          if (bytes.length && bytes.length <= 5 * 1024 * 1024 && GlobalFonts.register(bytes, family)) {
+            registeredFontFamilies.add(family);
+            console.log("Registered dynamic image font:", family);
+            return family;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.warn("Could not load selected font " + family + "; using Arial:", error.message);
+  }
+  // Arial is a predictable fallback when the selected family is unavailable.
   return "Arial";
 }
 
