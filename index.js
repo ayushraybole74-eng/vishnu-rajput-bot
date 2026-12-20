@@ -140,8 +140,7 @@ async function ensureDynamicWelcomeFont(requestedFamily) {
     );
     if (!cssResponse.ok) throw new Error("Google Fonts CSS returned HTTP " + cssResponse.status);
     const css = await cssResponse.text();
-    const latinBlock = css.split(/\\/\\* latin \\*\\//i).pop() || css;
-    const fontUrls = [...latinBlock.matchAll(/src:\\s*url\\((https:\\/\\/[^)]+)\\)\\s*format\\(['"]truetype['"]\\)/gi)]
+    const fontUrls = [...css.matchAll(/src:\\s*url\\((https:\\/\\/[^)]+)\\)\\s*format\\(['"]truetype['"]\\)/gi)]
       .map(match => match[1]);
     for (const fontUrl of [...new Set(fontUrls)]) {
       const fontResponse = await fetch(fontUrl, { signal: AbortSignal.timeout(10000) });
