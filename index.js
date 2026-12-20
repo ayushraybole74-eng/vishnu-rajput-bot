@@ -126,32 +126,37 @@ async function ensureDynamicWelcomeFont(requestedFamily) {
     if (registeredFontFamilies.has("Anton") || GlobalFonts.has?.("Anton")) return "Anton";
   }
 
-  // Load other selected Google Fonts as TTF so the server-side canvas can
-  // render the same family selected in the dashboard.
+  // Ask Google Fonts for legacy TrueType sources supported by node-canvas.
+  // Inspect every returned face and prefer the latin subset rather than
+  // assuming the first CSS URL is a usable TTF.
   try {
-    const familyQuery = encodeURIComponent(family.replace(/ /g, "+"));
-    const cssResponse = await fetch("https://fonts.googleapis.com/css?family=" + familyQuery + ":400,700,900", {
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; MSIE 8.0; Windows NT 6.1; Trident/4.0)" },
-      signal: AbortSignal.timeout(10000)
-    });
-    if (cssResponse.ok) {
-      const css = await cssResponse.text();
-      const urls = [...css.matchAll(/src:\s*url\((https:\/\/[^)]+)\)\s*format\(['"]truetype['"]\)/gi)];
-      const fontUrl = urls[0]?.[1];
-      if (fontUrl) {
-        const fontResponse = await fetch(fontUrl, { signal: AbortSignal.timeout(10000) });
-        if (fontResponse.ok) {
-          const bytes = Buffer.from(await fontResponse.arrayBuffer());
-          if (bytes.length && bytes.length <= 5 * 1024 * 1024 && GlobalFonts.register(bytes, family)) {
-            registeredFontFamilies.add(family);
-            console.log("Registered dynamic image font:", family);
-            return family;
-          }
-        }
+    const familyQuery = encodeURIComponent(family).replace(/%20/g, "+");
+    const cssResponse = await fetch(
+      "https://fonts.googleapis.com/css?family=" + familyQuery + ":400,700,900",
+      {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; MSIE 8.0; Windows NT 6.1; Trident/4.0)" },
+        signal: AbortSignal.timeout(10000)
+      }
+    );
+    if (!cssResponse.ok) throw new Error("Google Fonts CSS returned HTTP " + cssResponse.status);
+    const css = await cssResponse.text();
+    const latinBlock = css.split(/\\/\\* latin \\*\\//i).pop() || css;
+    const fontUrls = [...latinBlock.matchAll(/src:\\s*url\\((https:\\/\\/[^)]+)\\)\\s*format\\(['"]truetype['"]\\)/gi)]
+      .map(match => match[1]);
+    for (const fontUrl of [...new Set(fontUrls)]) {
+      const fontResponse = await fetch(fontUrl, { signal: AbortSignal.timeout(10000) });
+      if (!fontResponse.ok) continue;
+      const bytes = Buffer.from(await fontResponse.arrayBuffer());
+      if (!bytes.length || bytes.length > 5 * 1024 * 1024) continue;
+      if (GlobalFonts.register(bytes, family)) {
+        registeredFontFamilies.add(family);
+        console.log("Registered dynamic image font:", family);
+        return family;
       }
     }
+    throw new Error("Google Fonts did not provide a usable TrueType font for the latin character set");
   } catch (error) {
-    console.warn("Could not load selected font " + family + "; using Arial:", error.message);
+    console.warn("Could not load selected font " + family + "; using Arial fallback:", error.message);
   }
   // Arial is a predictable fallback when the selected family is unavailable.
   return "Arial";
