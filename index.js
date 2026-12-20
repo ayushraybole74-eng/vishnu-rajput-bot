@@ -126,8 +126,38 @@ async function ensureDynamicWelcomeFont(requestedFamily) {
     if (registeredFontFamilies.has("Anton") || GlobalFonts.has?.("Anton")) return "Anton";
   }
 
-  // Never let an unavailable custom font silently become the host's serif
-  // default. Arial keeps the generated image in the same sans-serif style.
+  // Ask Google Fonts for legacy TrueType sources supported by node-canvas.
+  // Inspect every returned face and prefer the latin subset rather than
+  // assuming the first CSS URL is a usable TTF.
+  try {
+    const familyQuery = encodeURIComponent(family).replace(/%20/g, "+");
+    const cssResponse = await fetch(
+      "https://fonts.googleapis.com/css?family=" + familyQuery + ":400,700,900",
+      {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; MSIE 8.0; Windows NT 6.1; Trident/4.0)" },
+        signal: AbortSignal.timeout(10000)
+      }
+    );
+    if (!cssResponse.ok) throw new Error("Google Fonts CSS returned HTTP " + cssResponse.status);
+    const css = await cssResponse.text();
+    const fontUrls = [...css.matchAll(/src:\s*url\((https:\/\/[^)]+)\)\s*format\(['"]truetype['"]\)/gi)]
+      .map(match => match[1]);
+    for (const fontUrl of [...new Set(fontUrls)]) {
+      const fontResponse = await fetch(fontUrl, { signal: AbortSignal.timeout(10000) });
+      if (!fontResponse.ok) continue;
+      const bytes = Buffer.from(await fontResponse.arrayBuffer());
+      if (!bytes.length || bytes.length > 5 * 1024 * 1024) continue;
+      if (GlobalFonts.register(bytes, family)) {
+        registeredFontFamilies.add(family);
+        console.log("Registered dynamic image font:", family);
+        return family;
+      }
+    }
+    throw new Error("Google Fonts did not provide a usable TrueType font for the latin character set");
+  } catch (error) {
+    console.warn("Could not load selected font " + family + "; using Arial fallback:", error.message);
+  }
+  // Arial is a predictable fallback when the selected family is unavailable.
   return "Arial";
 }
 
@@ -294,7 +324,7 @@ async function createDynamicWelcomeImage(member,vars,config){
  const actualFont=await ensureDynamicWelcomeFont(safeRequestedFont);
  const font='"'+actualFont+'", Arial, sans-serif';
  const drawText=(text,xp,yp,size,weight="900",textColor=color,spacingEm=0)=>{ctx.save();const fontSize=clamp(size,8,120,28)*1.6,align=xp<36?"left":xp>64?"right":"center",maxWidth=(xp<36||xp>64?806.4:1689.6),centerX=px(xp,50);ctx.textBaseline="middle";ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(textColor||"")?textColor:color;ctx.shadowColor="rgba(0,0,0,.65)";ctx.shadowBlur=7;ctx.font=weight+" "+fontSize+"px "+font;ctx.letterSpacing=(fontSize*spacingEm)+"px";const raw=String(text||"").slice(0,100),words=raw.split(/\s+/),lines=[];let line="";for(const word of words){const candidate=line?line+" "+word:word;if(ctx.measureText(candidate).width<=maxWidth){line=candidate;continue;}if(line)lines.push(line);if(ctx.measureText(word).width<=maxWidth){line=word;continue;}let part="";for(const char of word){if(part&&ctx.measureText(part+char).width>maxWidth){lines.push(part);part=char;}else part+=char;}line=part;}if(line)lines.push(line);const naturalWidth=ctx.measureText(raw).width,boxWidth=Math.min(maxWidth,naturalWidth),anchorX=align==="left"?centerX-boxWidth/2:align==="right"?centerX+boxWidth/2:centerX;ctx.textAlign=align;const lineHeight=fontSize,startY=py(yp,50)-((lines.length-1)*lineHeight)/2;lines.forEach((value,index)=>ctx.fillText(value,anchorX,startY+index*lineHeight,boxWidth||maxWidth));ctx.restore();};
- const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,240,80),left=cx-w/2,top=cy-w/2,ring=border?w*.045:0,content=Math.max(1,w-ring*2),radius=shape==="rounded"?w*.2:0;ctx.save();ctx.shadowColor=border?"rgba(0,0,0,.45)":"transparent";ctx.shadowBlur=border?18:0;ctx.shadowOffsetY=border?4:0;ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,radius);else ctx.rect(left,top,w,w);ctx.clip();const scale=Math.max(content/im.width,content/im.height),sw=im.width*scale,sh=im.height*scale;ctx.drawImage(im,left+ring+(content-sw)/2,top+ring+(content-sh)/2,sw,sh);ctx.restore();if(border){const inset=ring/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2-inset,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left+inset,top+inset,w-ring,w-ring,Math.max(0,radius-inset));else ctx.rect(left+inset,top+inset,w-ring,w-ring);ctx.lineWidth=ring;ctx.strokeStyle=/^#[0-9a-fA-F]{6}$/.test(d.avatarRingColor||"")?d.avatarRingColor:"#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
+ const drawAvatar=async(url,xp,yp,size,shape="circle",border=true)=>{if(!url)return;try{const im=await loadImage(url),cx=px(xp,50),cy=py(yp,50),w=clamp(size,8,480,80),left=cx-w/2,top=cy-w/2,ring=border?w*.045:0,content=Math.max(1,w-ring*2),radius=shape==="rounded"?w*.2:0;ctx.save();ctx.shadowColor=border?"rgba(0,0,0,.45)":"transparent";ctx.shadowBlur=border?18:0;ctx.shadowOffsetY=border?4:0;ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left,top,w,w,radius);else ctx.rect(left,top,w,w);ctx.clip();const scale=Math.max(content/im.width,content/im.height),sw=im.width*scale,sh=im.height*scale;ctx.drawImage(im,left+ring+(content-sw)/2,top+ring+(content-sh)/2,sw,sh);ctx.restore();if(border){const inset=ring/2;ctx.save();ctx.beginPath();if(shape==="circle")ctx.arc(cx,cy,w/2-inset,0,Math.PI*2);else if(shape==="rounded")ctx.roundRect(left+inset,top+inset,w-ring,w-ring,Math.max(0,radius-inset));else ctx.rect(left+inset,top+inset,w-ring,w-ring);ctx.lineWidth=ring;ctx.strokeStyle=/^#[0-9a-fA-F]{6}$/.test(d.avatarRingColor||"")?d.avatarRingColor:"#fff";ctx.stroke();ctx.restore();}}catch(e){console.warn("Dynamic image layer failed:",e.message);}};
  const layout=d.layout||"classic";
  // Keep the generated PNG positions identical to renderKoyaStyleImagePreview()
  // in the dashboard. The browser preview intentionally treats Left/Right/Classic
@@ -568,14 +598,14 @@ async function makeRankCard(member,data,cfg={},requireBackground=false){
  if(requireBackground&&cfg.backgroundImage&&!backgroundDrawn)throw new Error("Selected background image could not be loaded. Choose another image or use a direct HTTPS image URL.");
  if(!backgroundDrawn){const gradient=ctx.createLinearGradient(0,0,W,H);gradient.addColorStop(0,colors[0]);gradient.addColorStop(1,colors[1]);ctx.fillStyle=gradient;ctx.fillRect(0,0,W,H);}
  if(cfg.overlay==="dark"||cfg.overlay==="light"){ctx.fillStyle=cfg.overlay==="dark"?"rgba(0,0,0,1)":"rgba(255,255,255,1)";ctx.globalAlpha=Math.max(0,Math.min(100,Number(cfg.overlayOpacity??35)))/100;ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;}
- const layout=cfg.layout==="right"?"right":"left",avatarX=layout==="right"?1515:405,textX=layout==="right"?110:825,textWidth=980,avatarY=525,avatarRadius=350;
+ const layout=cfg.layout==="right"?"right":"left",avatarX=layout==="right"?1515:405,textX=layout==="right"?110:825,textWidth=980,avatarY=525,avatarRadius=Math.max(50,Math.min(350,(Number(cfg.avatarSize)||350)/2));
  try{const avatar=await loadImage(member.displayAvatarURL({extension:"png",size:1024}));ctx.save();ctx.beginPath();ctx.arc(avatarX,avatarY,avatarRadius,0,Math.PI*2);ctx.clip();ctx.drawImage(avatar,avatarX-avatarRadius,avatarY-avatarRadius,avatarRadius*2,avatarRadius*2);ctx.restore();ctx.lineWidth=24;ctx.strokeStyle="rgba(255,255,255,.92)";ctx.beginPath();ctx.arc(avatarX,avatarY,avatarRadius+12,0,Math.PI*2);ctx.stroke();}catch(error){console.warn("Level card avatar could not load:",error.message);}
- const font=/^[a-zA-Z0-9 ,_-]{1,40}$/.test(cfg.font||"Arial")?cfg.font:"Arial",color=cfg.textColor||"#ffffff",username=String(member.displayName||member.user.username||"Member").slice(0,28),memberCount=Math.max(0,Number(member.guild?.memberCount)||0);
- ctx.save();ctx.shadowColor="rgba(0,0,0,.4)";ctx.shadowBlur=14;ctx.fillStyle=color;ctx.font="900 150px "+font;ctx.fillText(username,textX,350,textWidth);
- ctx.shadowBlur=0;ctx.font="bold 108px "+font;ctx.fillText("LEVEL "+Number(data.level||0),textX,505,textWidth);
- ctx.font="bold 88px "+font;ctx.fillStyle=cfg.rankColor||color;ctx.fillText("RANK #"+String(Number(data.rank)||4).padStart(2,"0"),textX,640,textWidth);
- ctx.font="bold 76px "+font;ctx.fillStyle=color;ctx.fillText("SERVER MEMBERS  "+memberCount.toLocaleString(),textX,770,textWidth);
- const next=xpNext(Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0),barX=textX,barWidth=textWidth,barY=855,barHeight=58;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,barY,barWidth,barHeight,29);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,barY,barWidth*Math.min(1,xp/Math.max(1,next)),barHeight,29);ctx.fill();ctx.fillStyle=color;ctx.font="bold 50px "+font;ctx.fillText(xp.toLocaleString()+" / "+next.toLocaleString()+" XP",barX,975,textWidth);ctx.restore();
+ const font=await ensureDynamicWelcomeFont(/^[a-zA-Z0-9 ,_-]{1,40}$/.test(cfg.font||"Arial")?cfg.font:"Arial"),scale=Math.max(.5,Math.min(1.8,Number(cfg.textSize)||1)),color=cfg.textColor||"#ffffff",username=String(member.displayName||member.user.username||"Member").slice(0,28),memberCount=Math.max(0,Number(member.guild?.memberCount)||0);
+ ctx.save();ctx.shadowColor="rgba(0,0,0,.4)";ctx.shadowBlur=14;ctx.fillStyle=color;ctx.font="900 "+Math.round(150*scale)+"px "+font;ctx.fillText(username,textX,350,textWidth);
+ ctx.shadowBlur=0;ctx.font="bold "+Math.round(108*scale)+"px "+font;ctx.fillText("LEVEL "+Number(data.level||0),textX,505,textWidth);
+ ctx.font="bold "+Math.round(88*scale)+"px "+font;ctx.fillStyle=cfg.rankColor||color;ctx.fillText("RANK #"+String(Number(data.rank)||4).padStart(2,"0"),textX,640,textWidth);
+ ctx.font="bold "+Math.round(76*scale)+"px "+font;ctx.fillStyle=color;ctx.fillText("SERVER MEMBERS  "+memberCount.toLocaleString(),textX,770,textWidth);
+ const next=xpNext(Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0),barX=textX,barWidth=textWidth,barY=855,barHeight=58;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,barY,barWidth,barHeight,29);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,barY,barWidth*Math.min(1,xp/Math.max(1,next)),barHeight,29);ctx.fill();ctx.fillStyle=color;ctx.font="bold "+Math.round(50*scale)+"px "+font;ctx.fillText(xp.toLocaleString()+" / "+next.toLocaleString()+" XP",barX,975,textWidth);ctx.restore();
  return new AttachmentBuilder(canvas.toBuffer("image/png"),{name:"rank-card.png"});
 }
 async function processLevelMessage(message,settings){
