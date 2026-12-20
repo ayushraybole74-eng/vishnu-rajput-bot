@@ -721,43 +721,50 @@ app.post("/internal/guilds/:guildId/profile", requireSyncSecret, async (req,res)
 });
 
 app.get("/internal/guilds/:guildId/roles", requireSyncSecret, async (req,res)=>{
-  const guild=client.guilds.cache.get(req.params.guildId);
-  if(!guild)return res.status(404).json({error:"Bot is not in this server."});
-  try{
-    // Roles arrive with the guild Gateway payload and stay updated by events.
-    // Fetch from REST only if the local cache is unexpectedly empty.
-    if(!guild.roles.cache.size)await guild.roles.fetch();
-    res.json({roles:guild.roles.cache.filter(r=>r.id!==guild.id&&!r.managed).sort((a,b)=>b.position-a.position).map(r=>({id:r.id,name:r.name,position:r.position}))});
-  }catch(e){res.status(500).json({error:"Could not load roles."});}
+  try {
+    const guildId=String(req.params.guildId);
+    const guild=client.guilds.cache.get(guildId)||await client.guilds.fetch(guildId);
+    let roles=guild.roles.cache;
+    if(roles.size<=1) roles=await guild.roles.fetch();
+    const list=[...roles.values()].filter(r=>r.id!==guild.id&&!r.managed)
+      .sort((a,b)=>b.position-a.position)
+      .map(r=>({id:r.id,name:r.name,position:r.position}));
+    res.set("Cache-Control","no-store, no-cache, must-revalidate");
+    res.json({roles:list,diagnostic:{count:list.length,source:"discord-guild-roles"}});
+  } catch(e) {
+    console.error("Role fetch error for "+req.params.guildId+":",e.message);
+    res.status(502).json({error:"Could not load server roles: "+e.message});
+  }
 });
 app.get("/internal/guilds/:guildId/channels", requireSyncSecret, async (req, res) => {
   try {
-    const guildId = String(req.params.guildId);
-    // The Gateway GUILD_CREATE payload and channel events maintain this cache.
-    // Use it first: forcing a REST refresh on every dashboard open can trigger
-    // Discord 429s and make the browser wait until its request deadline expires.
-    const guild = client.guilds.cache.get(guildId);
-    if (!guild) return res.status(404).json({ error: "Bot is not in this server." });
-
-    const cachedBefore = guild.channels.cache.size;
-    const channels = [...guild.channels.cache.values()]
-      .filter(ch => ch && (ch.type === 0 || ch.type === 5) && typeof ch.name === "string")
-      .map(ch => ({ id: String(ch.id), name: ch.name, type: ch.type }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-
-    const diagnostic = {
-      count: channels.length,
-      source: "gateway-cache",
-      cacheSize: guild.channels.cache.size,
-      cachedBefore,
-      fetchError: ""
-    };
-    console.log("Channel list for " + guild.name + ":", JSON.stringify(diagnostic));
-    res.set("Cache-Control", "no-store, no-cache, must-revalidate");
-    res.json({ channels, diagnostic });
-  } catch (error) {
-    console.error("Channel fetch error for " + req.params.guildId + ":", error.message);
-    res.status(502).json({ error: "Could not load server channels: " + error.message });
+    const guildId=String(req.params.guildId);
+    const guild=client.guilds.cache.get(guildId)||await client.guilds.fetch(guildId);
+    const eligible=collection=>[...collection.values()]
+      .filter(ch=>ch&&(ch.type===0||ch.type===5)&&typeof ch.name==="string")
+      .map(ch=>({id:String(ch.id),name:ch.name,type:ch.type}))
+      .sort((a,b)=>a.name.localeCompare(b.name));
+    let channels=eligible(guild.channels.cache);
+    const cachedBefore=guild.channels.cache.size;
+    let source="gateway-cache",fetchError="";
+    if(!channels.length){
+      try{
+        const fetched=await guild.channels.fetch();
+        channels=eligible(fetched&&fetched.size?fetched:guild.channels.cache);
+        source="discord-rest-fetch";
+      }catch(error){
+        fetchError=String(error.message||error).slice(0,200);
+        console.error("Channel REST fallback failed for "+guild.name+":",fetchError);
+      }
+    }
+    const diagnostic={count:channels.length,source,cacheSize:guild.channels.cache.size,cachedBefore,fetchError};
+    console.log("Channel list for "+guild.name+":",JSON.stringify(diagnostic));
+    res.set("Cache-Control","no-store, no-cache, must-revalidate");
+    if(!channels.length&&fetchError)return res.status(502).json({error:"Could not load server channels: "+fetchError,diagnostic});
+    res.json({channels,diagnostic});
+  }catch(error){
+    console.error("Channel fetch error for "+req.params.guildId+":",error.message);
+    res.status(502).json({error:"Could not load server channels: "+error.message});
   }
 });
 app.post("/internal/guilds/:guildId/test-dm-welcome", requireSyncSecret, async (req,res)=>{
