@@ -275,6 +275,12 @@ async function syncSettings() {
     console.error("Settings sync failed:", error.message);
   }
 }
+let settingsSyncPromise=null;
+async function refreshSettings(){
+ if(settingsSyncPromise)return settingsSyncPromise;
+ settingsSyncPromise=syncSettings().finally(()=>{settingsSyncPromise=null;});
+ return settingsSyncPromise;
+}
 function renderMessage(template, guild, userId) {
  return String(template||"").replaceAll("{user}",userId?`<@${userId}>`:"a new member").replaceAll("{server}",guild.name).replaceAll("{count}",String(guild.memberCount));
 }
@@ -472,6 +478,7 @@ client.once("ready", () => {
   setInterval(async()=>{for(const guild of client.guilds.cache.values()){const settings=getSettings(guild.id);if(!settings.leveling?.enabled||!settings.leveling?.voiceXp)continue;for(const state of guild.voiceStates.cache.values()){if(state.channelId&&state.member)try{await awardVoiceXp(guild,state.member,settings);}catch(error){console.warn("Voice XP tick failed:",error.message);}}}},60000);
   let leaderboardCheckRunning=false;
   setInterval(async()=>{if(leaderboardCheckRunning)return;leaderboardCheckRunning=true;try{await checkLeaderboardSchedules();}catch(e){console.warn("Leaderboard scheduler error:",e.message);}finally{leaderboardCheckRunning=false;}},60000);
+  setInterval(()=>{void refreshSettings();},30000);
   let youtubeCheckRunning = false;
   let kickCheckRunning = false;
   setInterval(async () => {
@@ -496,6 +503,7 @@ client.once("ready", () => {
   setTimeout(checkKickLive, 18000);
 });
 client.on("guildMemberAdd", async member => {
+  try { await refreshSettings(); } catch(error) { console.error("Welcome settings refresh failed:",error.message); }
   try { const s=getSettings(member.guild.id); const me=member.guild.members.me || await member.guild.members.fetchMe(); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
   try {
     const settings = getSettings(member.guild.id);
