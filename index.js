@@ -432,7 +432,7 @@ async function makeLeaderboardImage(guild,settings){
  if(cfg.backgroundEnabled!==false&&typeof cfg.backgroundImage==="string"&&/^https:\/\//i.test(cfg.backgroundImage)){
   try{const u=new URL(cfg.backgroundImage);if(!["localhost","127.0.0.1","0.0.0.0"].includes(u.hostname)){const response=await fetch(u.href,{signal:AbortSignal.timeout(10000)});const type=String(response.headers.get("content-type")||"").toLowerCase();if(response.ok&&type.startsWith("image/")){const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<=8*1024*1024){const bg=await loadImage(bytes);const scale=Math.max(W/bg.width,H/bg.height);ctx.drawImage(bg,(W-bg.width*scale)/2,(H-bg.height*scale)/2,bg.width*scale,bg.height*scale);drawn=true;}}}}catch(e){console.warn("Leaderboard background unavailable:",e.message);}
  }
- if(!drawn){const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,"#101b3a");g.addColorStop(1,"#4a3181");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
+ if(!drawn){const palettes={aurora:["#172b55","#7153a6"],midnight:["#101827","#34445d"],violet:["#30165d","#8b4fa8"],ocean:["#063b55","#277d91"]},colors=palettes[cfg.backgroundPreset]||palettes.aurora;const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,colors[0]);g.addColorStop(1,colors[1]);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
  const opacity=Math.max(0,Math.min(90,Number(cfg.overlayOpacity??48)))/100;
  ctx.fillStyle="rgba(5,10,25,"+opacity+")";ctx.fillRect(0,0,W,H);
  const title=String(cfg.title||"SERVER LEADERBOARD").slice(0,60);
