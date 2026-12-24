@@ -421,28 +421,54 @@ function leaderboardIntervalMs(cfg={}){
  if(type==="custom")return Math.max(1,Math.min(365,Number(cfg.customDays)||7))*86400000;
  return 7*86400000;
 }
+function leaderboardTotalXp(data={}){
+ const level=Math.max(0,Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0);
+ const legacyTotal=Array.from({length:Math.min(level,10000)},(_,i)=>100+i*i*50).reduce((a,b)=>a+b,0)+xp;
+ return Math.max(0,Number(data.totalXp)||legacyTotal);
+}
 async function makeLeaderboardImage(guild,settings){
  const W=1600,H=1220,canvas=createCanvas(W,H),ctx=canvas.getContext("2d"),cfg=settings.leaderboard||{};
  let drawn=false;
- if(typeof cfg.backgroundImage==="string"&&/^https:\/\//i.test(cfg.backgroundImage)){
+ if(cfg.backgroundEnabled!==false&&typeof cfg.backgroundImage==="string"&&/^https:\/\//i.test(cfg.backgroundImage)){
   try{const u=new URL(cfg.backgroundImage);if(!["localhost","127.0.0.1","0.0.0.0"].includes(u.hostname)){const response=await fetch(u.href,{signal:AbortSignal.timeout(10000)});const type=String(response.headers.get("content-type")||"").toLowerCase();if(response.ok&&type.startsWith("image/")){const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<=8*1024*1024){const bg=await loadImage(bytes);const scale=Math.max(W/bg.width,H/bg.height);ctx.drawImage(bg,(W-bg.width*scale)/2,(H-bg.height*scale)/2,bg.width*scale,bg.height*scale);drawn=true;}}}}catch(e){console.warn("Leaderboard background unavailable:",e.message);}
  }
  if(!drawn){const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,"#101b3a");g.addColorStop(1,"#4a3181");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
- ctx.fillStyle="rgba(5,10,25,"+(Math.max(0,Math.min(90,Number(cfg.overlayOpacity)||48))/100)+")";ctx.fillRect(0,0,W,H);
+ const opacity=Math.max(0,Math.min(90,Number(cfg.overlayOpacity??48)))/100;
+ ctx.fillStyle="rgba(5,10,25,"+opacity+")";ctx.fillRect(0,0,W,H);
  const title=String(cfg.title||"SERVER LEADERBOARD").slice(0,60);
- ctx.fillStyle="#fff";ctx.textAlign="center";ctx.font="900 58px Arial";ctx.fillText(title,W/2,92);
- ctx.font="24px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText(String(guild.name).slice(0,70),W/2,132);
- const entries=Object.entries(settings.levelingMembers||{}).map(([id,v])=>({id,level:Math.max(0,Number(v.level)||0),xp:Math.max(0,Number(v.xp)||0)})).sort((a,b)=>b.level-a.level||b.xp-a.xp).slice(0,10);
+ ctx.fillStyle="#fff";ctx.textAlign="center";ctx.font="900 58px Arial";ctx.fillText(title,W/2,82);
+ ctx.font="24px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText(String(guild.name).slice(0,70),W/2,120);
+ const entries=Object.entries(settings.levelingMembers||{}).map(([id,v])=>({id,level:Math.max(0,Number(v.level)||0),xp:Math.max(0,Number(v.xp)||0),totalXp:leaderboardTotalXp(v)}));
  const rows=[];
- for(const e of entries){const member=guild.members.cache.get(e.id)||await guild.members.fetch(e.id).catch(()=>null);if(member)rows.push({...e,member});}
- if(!rows.length){ctx.font="32px Arial";ctx.fillStyle="#fff";ctx.fillText("No XP members yet",W/2,550);}
- const podium=[rows[1],rows[0],rows[2]],podiumX=[390,800,1210],podiumY=[340,260,340],podiumH=[280,360,280],podiumColors=["#9aa8c7","#ffd166","#cd8b63"];
- for(let i=0;i<podium.length;i++){const e=podium[i];if(!e)continue;const x=podiumX[i],y=podiumY[i],h=podiumH[i];ctx.fillStyle="rgba(16,25,50,.86)";ctx.beginPath();ctx.roundRect(x-165,y,330,h,24);ctx.fill();ctx.strokeStyle=podiumColors[i];ctx.lineWidth=5;ctx.stroke();ctx.fillStyle=podiumColors[i];ctx.font="900 34px Arial";ctx.textAlign="center";ctx.fillText("#"+(i===0?2:i===1?1:3),x,y+48);try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:256}));ctx.save();ctx.beginPath();ctx.arc(x,y+120,66,0,Math.PI*2);ctx.clip();ctx.drawImage(av,x-66,y+54,132,132);ctx.restore();}catch{}ctx.fillStyle="#fff";ctx.font="bold 27px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,18),x,y+220);ctx.font="bold 23px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText("LEVEL "+e.level,x,y+258);ctx.fillText(e.xp.toLocaleString()+" EXP",x,y+292);}
- const rest=rows.slice(3);ctx.textAlign="left";
- for(let i=0;i<rest.length;i++){const e=rest[i],y=760+i*62;ctx.fillStyle="rgba(12,20,42,.88)";ctx.beginPath();ctx.roundRect(180,y,1240,52,14);ctx.fill();ctx.fillStyle="#9fb2ff";ctx.font="bold 24px Arial";ctx.fillText("#"+(i+4),210,y+35);try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:64}));ctx.save();ctx.beginPath();ctx.arc(300,y+26,21,0,Math.PI*2);ctx.clip();ctx.drawImage(av,279,y+5,42,42);ctx.restore();}catch{}ctx.fillStyle="#fff";ctx.font="bold 22px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,28),340,y+34);ctx.textAlign="right";ctx.fillStyle="#cbd5ff";ctx.fillText("LEVEL "+e.level+"  •  "+e.xp.toLocaleString()+" EXP",1380,y+34);ctx.textAlign="left";}
+ for(const e of entries){const member=guild.members.cache.get(e.id)||await guild.members.fetch(e.id).catch(()=>null);if(member&&!member.user.bot)rows.push({...e,member});}
+ rows.sort((a,b)=>b.totalXp-a.totalXp||b.level-a.level||b.xp-a.xp);
+ const top=rows.slice(0,10);
+ if(!top.length){ctx.font="32px Arial";ctx.fillStyle="#fff";ctx.fillText("No XP members yet",W/2,600);}
+ const podium=[top[1],top[0],top[2]],podiumX=[390,800,1210],podiumY=[270,220,270],podiumH=[330,380,330],podiumColors=["#9aa8c7","#ffd166","#cd8b63"];
+ for(let i=0;i<podium.length;i++){
+  const e=podium[i];if(!e)continue;const x=podiumX[i],y=podiumY[i],h=podiumH[i],rank=i===0?2:i===1?1:3;
+  ctx.fillStyle="rgba(16,25,50,.9)";ctx.beginPath();ctx.roundRect(x-165,y,330,h,24);ctx.fill();ctx.strokeStyle=podiumColors[i];ctx.lineWidth=5;ctx.stroke();
+  ctx.fillStyle=podiumColors[i];ctx.font="900 34px Arial";ctx.textAlign="center";ctx.fillText("#"+rank,x,y+48);
+  try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:256}));ctx.save();ctx.beginPath();ctx.arc(x,y+125,66,0,Math.PI*2);ctx.clip();ctx.drawImage(av,x-66,y+59,132,132);ctx.restore();}catch{}
+  ctx.fillStyle="#fff";ctx.font="bold 26px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,18),x,y+225);
+  ctx.font="bold 22px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText("LEVEL "+e.level,x,y+263);
+  ctx.fillStyle="#fff";ctx.fillText(e.totalXp.toLocaleString()+" TOTAL EXP",x,y+300);
+  const next=xpNext(e.level),progress=Math.max(0,Math.min(1,e.xp/next));
+  ctx.fillStyle="rgba(255,255,255,.18)";ctx.beginPath();ctx.roundRect(x-115,y+315,230,12,6);ctx.fill();
+  ctx.fillStyle=podiumColors[i];ctx.beginPath();ctx.roundRect(x-115,y+315,230*progress,12,6);ctx.fill();
+ }
+ ctx.textAlign="left";
+ for(let i=3;i<top.length;i++){
+  const e=top[i],y=700+(i-3)*92;
+  ctx.fillStyle="rgba(12,20,42,.9)";ctx.beginPath();ctx.roundRect(150,y,1300,76,16);ctx.fill();
+  ctx.fillStyle="#9fb2ff";ctx.font="bold 30px Arial";ctx.fillText("#"+(i+1),180,y+48);
+  try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:96}));ctx.save();ctx.beginPath();ctx.arc(270,y+38,27,0,Math.PI*2);ctx.clip();ctx.drawImage(av,243,y+11,54,54);ctx.restore();}catch{}
+  ctx.fillStyle="#fff";ctx.font="bold 25px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,28),320,y+34);
+  ctx.font="20px Arial";ctx.fillStyle="#aebbe0";ctx.fillText("LEVEL "+e.level,320,y+60);
+  ctx.textAlign="right";ctx.fillStyle="#fff";ctx.font="bold 24px Arial";ctx.fillText(e.totalXp.toLocaleString()+" TOTAL EXP",1405,y+45);ctx.textAlign="left";
+ }
  return new AttachmentBuilder(canvas.toBuffer("image/png"),{name:"server-leaderboard.png"});
-}
-async function sendServerLeaderboard(guild,settings,channelId){
+}async function sendServerLeaderboard(guild,settings,channelId){
  const channel=guild.channels.cache.get(String(channelId))||await guild.channels.fetch(String(channelId)).catch(()=>null);
  if(!channel||!channel.isTextBased())throw new Error("Selected leaderboard channel is unavailable.");
  const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);
@@ -669,6 +695,12 @@ async function makeRankCard(member,data,cfg={},requireBackground=false){
  const next=xpNext(Number(data.level)||0),xp=Math.max(0,Number(data.xp)||0),barX=textX,barWidth=textWidth,barY=740,barHeight=50;ctx.fillStyle=cfg.xpBgColor||"#29334a";ctx.beginPath();ctx.roundRect(barX,barY,barWidth,barHeight,25);ctx.fill();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.beginPath();ctx.roundRect(barX,barY,barWidth*Math.min(1,xp/Math.max(1,next)),barHeight,25);ctx.fill();ctx.fillStyle=color;ctx.font="bold "+Math.round(48*scale)+"px "+font;ctx.fillText(xp.toLocaleString()+" / "+next.toLocaleString()+" XP",barX,865,textWidth);ctx.restore();
  return new AttachmentBuilder(canvas.toBuffer("image/png"),{name:"rank-card.png"});
 }
+function ensureLevelProgress(data){
+ data.level=Math.max(0,Number(data.level)||0);data.xp=Math.max(0,Number(data.xp)||0);
+ if(!Number.isFinite(Number(data.totalXp)))data.totalXp=leaderboardTotalXp(data);
+ data.chatXp=Math.max(0,Number(data.chatXp)||0);data.voiceXp=Math.max(0,Number(data.voiceXp)||0);
+ return data;
+}
 async function processLevelMessage(message,settings){
  const cfg=settings.leveling||{};if(!cfg.enabled)return;
  if(Array.isArray(cfg.includeChannels)&&cfg.includeChannels.length&&!cfg.includeChannels.includes(message.channel.id))return;
@@ -676,11 +708,11 @@ async function processLevelMessage(message,settings){
  const excludedRoles=new Set((cfg.excludeRoles||[]).map(String));
  if(message.member?.roles?.cache?.some(role=>excludedRoles.has(role.id)))return;
  const key=message.guild.id+":"+message.author.id,now=Date.now();if(now-(levelCooldowns.get(key)||0)<(Number(cfg.cooldown)||60)*1000)return;levelCooldowns.set(key,now);
- const members=settings.levelingMembers||{},data=members[message.author.id]||{xp:0,level:0},old=Number(data.level)||0;
- data.xp=(Number(data.xp)||0)+Math.round((15+Math.floor(Math.random()*11))*(Number(cfg.xpRate)||1));let next=xpNext(data.level);
+ const members=settings.levelingMembers||{},data=ensureLevelProgress(members[message.author.id]||{xp:0,level:0}),old=Number(data.level)||0;
+ const earned=Math.round((15+Math.floor(Math.random()*11))*(Number(cfg.xpRate)||1));data.xp+=earned;data.totalXp+=earned;data.chatXp+=earned;let next=xpNext(data.level);
  while(data.xp>=next){data.xp-=next;data.level++;next=xpNext(data.level);}
  members[message.author.id]=data;settings.levelingMembers=members;
- fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:message.guild.id,userId:message.author.id,xp:data.xp,level:data.level}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Level XP sync failed:",e.message));
+ fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:message.guild.id,userId:message.author.id,xp:data.xp,level:data.level,totalXp:data.totalXp,chatXp:data.chatXp,voiceXp:data.voiceXp}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Level XP sync failed:",e.message));
  if(data.level<=old)return;
  const member=message.member||await message.guild.members.fetch(message.author.id),me=message.guild.members.me||await message.guild.members.fetchMe();
  for(const reward of (cfg.roleRewards||[]).filter(r=>Number(r.level)===data.level)){const role=message.guild.roles.cache.get(String(reward.roleId));if(!role||role.position>=me.roles.highest.position)continue;if(cfg.stackRoles===false){for(const r of cfg.roleRewards||[]){const oldRole=message.guild.roles.cache.get(String(r.roleId));if(oldRole&&oldRole.id!==role.id&&member.roles.cache.has(oldRole.id))await member.roles.remove(oldRole).catch(()=>{});}}await member.roles.add(role).catch(e=>console.warn("Level role failed:",e.message));}
@@ -731,8 +763,8 @@ async function awardVoiceXp(guild,member,settings){
  const channel=state.channel;if(!channel)return;const humans=channel.members.filter(m=>!m.user.bot&&!m.voice.selfDeaf&&!m.voice.serverDeaf);if(humans.size<2)return;
  const excluded=new Set((cfg.excludeRoles||[]).map(String));if(member.roles.cache.some(r=>excluded.has(r.id)))return;
  const key=guild.id+":"+member.id,now=Date.now();if(now-(voiceXpAwardedAt.get(key)||0)<55000)return;voiceXpAwardedAt.set(key,now);
- const members=settings.levelingMembers||{},data=members[member.id]||{xp:0,level:0},old=Number(data.level)||0;data.xp+=Math.round((8+Math.floor(Math.random()*5))*(Number(cfg.xpRate)||1));let next=xpNext(data.level);while(data.xp>=next){data.xp-=next;data.level++;next=xpNext(data.level);}members[member.id]=data;settings.levelingMembers=members;
- fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:guild.id,userId:member.id,xp:data.xp,level:data.level}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Voice XP sync failed:",e.message));
+ const members=settings.levelingMembers||{},data=ensureLevelProgress(members[member.id]||{xp:0,level:0}),old=Number(data.level)||0;const earned=Math.round((8+Math.floor(Math.random()*5))*(Number(cfg.xpRate)||1));data.xp+=earned;data.totalXp+=earned;data.voiceXp+=earned;let next=xpNext(data.level);while(data.xp>=next){data.xp-=next;data.level++;next=xpNext(data.level);}members[member.id]=data;settings.levelingMembers=members;
+ fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:guild.id,userId:member.id,xp:data.xp,level:data.level,totalXp:data.totalXp,chatXp:data.chatXp,voiceXp:data.voiceXp}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Voice XP sync failed:",e.message));
  if(data.level<=old)return;const me=guild.members.me||await guild.members.fetchMe();for(const reward of (cfg.roleRewards||[]).filter(r=>Number(r.level)===data.level)){const role=guild.roles.cache.get(String(reward.roleId));if(!role||role.position>=me.roles.highest.position)continue;if(cfg.stackRoles===false){for(const r of cfg.roleRewards||[]){const oldRole=guild.roles.cache.get(String(r.roleId));if(oldRole&&oldRole.id!==role.id&&member.roles.cache.has(oldRole.id))await member.roles.remove(oldRole).catch(()=>{});}}await member.roles.add(role).catch(e=>console.warn("Voice level role failed:",e.message));}
  const target=cfg.channelId?await guild.channels.fetch(cfg.channelId).catch(()=>null):channel;if(target?.isTextBased()){const file=await makeRankCard(member,data,cfg),msg=String(cfg.message||"Congratulations {user}! Level {level}!").replaceAll("{user}","<@"+member.id+">").replaceAll("{username}",member.displayName).replaceAll("{level}",String(data.level)).replaceAll("{xp}",String(data.xp)).replaceAll("{server}",guild.name);await target.send({content:msg.slice(0,1800),files:[file],allowedMentions:{users:[member.id]}});}
 }
@@ -937,6 +969,21 @@ app.post("/internal/guilds/:guildId/test-goodbye",requireSyncSecret,async(req,re
  }catch(error){console.error("Goodbye test failed:",error);res.status(502).json({error:error.message||"Could not send Goodbye test."});}
 });
 
+app.get("/internal/guilds/:guildId/leaderboard/data",requireSyncSecret,async(req,res)=>{
+ const guild=client.guilds.cache.get(String(req.params.guildId));if(!guild)return res.status(404).json({error:"Bot is not in this server."});
+ try{
+  const category=["chat","voice"].includes(String(req.query.category||"").toLowerCase())?String(req.query.category).toLowerCase():"overall";
+  const members=settingsCache[guild.id]?.levelingMembers||{};
+  const rows=[];
+  for(const [id,raw] of Object.entries(members)){
+   const member=guild.members.cache.get(id)||await guild.members.fetch(id).catch(()=>null);if(!member||member.user.bot)continue;
+   const data=ensureLevelProgress({...raw});
+   rows.push({id,username:member.user.username,displayName:member.displayName||member.user.username,avatar:member.displayAvatarURL({extension:"png",size:128}),level:data.level,xp:data.xp,totalXp:data.totalXp,chatXp:data.chatXp,voiceXp:data.voiceXp,rankValue:category==="chat"?data.chatXp:category==="voice"?data.voiceXp:data.totalXp});
+  }
+  rows.sort((a,b)=>b.rankValue-a.rankValue||b.totalXp-a.totalXp||a.username.localeCompare(b.username));
+  res.set("Cache-Control","no-store");res.json({guildId:guild.id,category,trackedFrom:"tracking-start",members:rows.slice(0,100)});
+ }catch(error){console.error("Leaderboard data failed:",error);res.status(500).json({error:"Could not load leaderboard data."});}
+});
 app.post("/internal/guilds/:guildId/leaderboard",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(String(req.params.guildId));if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const settings=getSettings(guild.id);const cfg=settings.leaderboard||{};const channelId=String(req.body?.channelId||cfg.channelId||"");if(!channelId)return res.status(400).json({error:"Choose a leaderboard channel first."});await sendServerLeaderboard(guild,settings,channelId);res.json({ok:true});}catch(error){res.status(502).json({error:error.message||"Could not send leaderboard."});}});
 app.post("/internal/guilds/:guildId/test-level-card",requireSyncSecret,async(req,res)=>{
  const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});
