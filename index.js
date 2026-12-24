@@ -416,7 +416,7 @@ function leaderboardIntervalMs(cfg={}){
  return 7*86400000;
 }
 async function makeLeaderboardImage(guild,settings){
- const W=1600,H=1100,canvas=createCanvas(W,H),ctx=canvas.getContext("2d"),cfg=settings.leaderboard||{};
+ const W=1600,H=1220,canvas=createCanvas(W,H),ctx=canvas.getContext("2d"),cfg=settings.leaderboard||{};
  let drawn=false;
  if(typeof cfg.backgroundImage==="string"&&/^https:\/\//i.test(cfg.backgroundImage)){
   try{const u=new URL(cfg.backgroundImage);if(!["localhost","127.0.0.1","0.0.0.0"].includes(u.hostname)){const response=await fetch(u.href,{signal:AbortSignal.timeout(10000)});const type=String(response.headers.get("content-type")||"").toLowerCase();if(response.ok&&type.startsWith("image/")){const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<=8*1024*1024){const bg=await loadImage(bytes);const scale=Math.max(W/bg.width,H/bg.height);ctx.drawImage(bg,(W-bg.width*scale)/2,(H-bg.height*scale)/2,bg.width*scale,bg.height*scale);drawn=true;}}}}catch(e){console.warn("Leaderboard background unavailable:",e.message);}
@@ -651,6 +651,7 @@ async function makeRankCard(member,data,cfg={},requireBackground=false){
  if(requireBackground&&cfg.backgroundImage&&!backgroundDrawn)throw new Error("Selected background image could not be loaded. Choose another image or use a direct HTTPS image URL.");
  if(!backgroundDrawn){const gradient=ctx.createLinearGradient(0,0,W,H);gradient.addColorStop(0,colors[0]);gradient.addColorStop(1,colors[1]);ctx.fillStyle=gradient;ctx.fillRect(0,0,W,H);}
  if(cfg.overlay==="dark"||cfg.overlay==="light"){ctx.fillStyle=cfg.overlay==="dark"?"rgba(0,0,0,1)":"rgba(255,255,255,1)";ctx.globalAlpha=Math.max(0,Math.min(100,Number(cfg.overlayOpacity??35)))/100;ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;}
+ ctx.fillStyle="rgba(8,14,30,.48)";ctx.beginPath();ctx.roundRect(90,100,1740,880,52);ctx.fill();ctx.strokeStyle="rgba(255,255,255,.16)";ctx.lineWidth=3;ctx.stroke();ctx.fillStyle=cfg.xpColor||"#7c8cff";ctx.fillRect(150,165,12,730);
  const layout=cfg.layout==="right"?"right":"left",avatarX=layout==="right"?1640:280,textX=layout==="right"?260:560,textWidth=820,avatarY=540,avatarRadius=Math.max(50,Math.min(270,(Number(cfg.avatarSize)||470)/2));
  try{const avatar=await loadImage(member.displayAvatarURL({extension:"png",size:1024}));ctx.save();ctx.beginPath();ctx.arc(avatarX,avatarY,avatarRadius,0,Math.PI*2);ctx.clip();ctx.drawImage(avatar,avatarX-avatarRadius,avatarY-avatarRadius,avatarRadius*2,avatarRadius*2);ctx.restore();ctx.lineWidth=24;ctx.strokeStyle="rgba(255,255,255,.92)";ctx.beginPath();ctx.arc(avatarX,avatarY,avatarRadius+12,0,Math.PI*2);ctx.stroke();}catch(error){console.warn("Level card avatar could not load:",error.message);}
  const font=await ensureDynamicWelcomeFont(/^[a-zA-Z0-9 ,_-]{1,40}$/.test(cfg.font||"Arial")?cfg.font:"Arial"),scale=Math.max(.5,Math.min(1.8,Number(cfg.textSize)||1)),color=cfg.textColor||"#ffffff",username=String(member.displayName||member.user.globalName||member.user.username||"Member").slice(0,28);
