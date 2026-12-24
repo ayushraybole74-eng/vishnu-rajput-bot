@@ -266,13 +266,17 @@ async function checkKickLive(){
 async function syncSettings() {
   try {
     const response = await fetch(dashboardUrl + "/internal/settings", {
-      headers: { "x-bot-sync-secret": syncSecret }
+      headers: { "x-bot-sync-secret": syncSecret },
+      signal: AbortSignal.timeout(12000)
     });
     if (!response.ok) throw new Error(`Dashboard settings returned ${response.status}`);
     const data = await response.json();
-    settingsCache = data && typeof data === "object" ? data : {};
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Dashboard returned invalid settings data");
+    settingsCache = data;
+    return true;
   } catch (error) {
     console.error("Settings sync failed:", error.message);
+    return false;
   }
 }
 let settingsSyncPromise=null;
@@ -526,18 +530,47 @@ client.once("ready", () => {
   setTimeout(checkYouTubeUploads, 12000);
   setTimeout(checkKickLive, 18000);
 });
+const welcomeSentMembers = new Map();
+async function sendConfiguredWelcome(member, source) {
+  const key=member.guild.id+":"+member.id,now=Date.now(),last=welcomeSentMembers.get(key);
+  if(last&&now-last<10*60*1000)return;
+  const refreshed=await refreshSettings();
+  if(!refreshed){
+    await new Promise(resolve=>setTimeout(resolve,2000));
+    await refreshSettings();
+  }
+  const settings=getSettings(member.guild.id);
+  if(!settings.welcomeEnabled||!settings.welcomeChannelId){
+    console.warn("Welcome skipped:",{guildId:member.guild.id,userId:member.id,source,settingsSynced:refreshed,welcomeEnabled:!!settings.welcomeEnabled,channelConfigured:!!settings.welcomeChannelId});
+    return;
+  }
+  const channel=member.guild.channels.cache.get(String(settings.welcomeChannelId))||await member.guild.channels.fetch(String(settings.welcomeChannelId)).catch(()=>null);
+  if(!channel||!channel.isTextBased()){
+    console.warn("Welcome channel unavailable:",{guildId:member.guild.id,channelId:settings.welcomeChannelId,source});
+    return;
+  }
+  const me=member.guild.members.me||await member.guild.members.fetchMe();
+  const perms=channel.permissionsFor(me);
+  const required=["ViewChannel","SendMessages"];
+  const mode=settings.welcomeEmbedConfig?.outputMode||settings.welcomeEmbedConfig?.dynamicImageDesign?.outputMode||"automatic";
+  const embed=mode==="embed"||(mode!=="attachment"&&settings.welcomeEmbed!==false);
+  if(embed)required.push("EmbedLinks");
+  if(settings.welcomeEmbedConfig?.dynamicImageEnabled)required.push("AttachFiles");
+  const missing=required.filter(permission=>!perms?.has(permission));
+  if(missing.length){
+    console.error("Welcome cannot send; missing channel permissions:",{guildId:member.guild.id,channelId:channel.id,missing});
+    return;
+  }
+  try{
+    await sendWelcome(channel,member.guild,settings,member.id,false,member);
+    welcomeSentMembers.set(key,Date.now());
+    console.log("Welcome sent:",{guildId:member.guild.id,userId:member.id,channelId:channel.id,source});
+  }catch(error){console.error("Welcome send failed:",{guildId:member.guild.id,userId:member.id,channelId:channel.id,source,error:error.message});}
+}
 client.on("guildMemberAdd", async member => {
   try { await refreshSettings(); } catch(error) { console.error("Welcome settings refresh failed:",error.message); }
-  try { const s=getSettings(member.guild.id); const me=member.guild.members.me || await member.guild.members.fetchMe(); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e); }
-  try {
-    const settings = getSettings(member.guild.id);
-    if (settings.welcomeEnabled && settings.welcomeChannelId) {
-      const channel = member.guild.channels.cache.get(String(settings.welcomeChannelId)) || await member.guild.channels.fetch(settings.welcomeChannelId).catch(() => null);
-      if (channel && channel.isTextBased()) await sendWelcome(channel, member.guild, settings, member.id, false, member);
-    }
-  } catch (error) {
-    console.error("Welcome event error:", error);
-  }
+  try { const s=getSettings(member.guild.id); const me=member.guild.members.me || await member.guild.members.fetchMe(); if(s.autorolesEnabled && Array.isArray(s.autoroleIds)) { for(const roleId of s.autoroleIds) { const role=member.guild.roles.cache.get(roleId); if(role && role.position < me.roles.highest.position) await member.roles.add(role).catch(e=>console.warn("Auto role failed:",e.message)); } } } catch(e) { console.error("Auto Roles error:",e.message); }
+  await sendConfiguredWelcome(member,"guildMemberAdd");
   try {
     const settings=getSettings(member.guild.id);
     if(settings.dmWelcomeEnabled){
@@ -545,15 +578,20 @@ client.on("guildMemberAdd", async member => {
       const cfg=settings.dmWelcomeEmbedConfig||{},files=[];if(cfg.dynamicImageEnabled)files.push(await createDynamicWelcomeImage(member,vars,{dynamicImageBackground:cfg.dynamicImageBackground,dynamicImageDesign:cfg.dynamicImageDesign||{},headingText:cfg.dynamicImageDesign?.headingText||"WELCOME TO THE SERVER"}));
       const content=applyWelcomeVariables(settings.dmWelcomeMessage||"Welcome to ${guildname}, ${username}!",vars);
       if(settings.dmWelcomeEmbed!==false){
-        const cfg=settings.dmWelcomeEmbedConfig||{};
-        const color=/^#[0-9a-fA-F]{6}$/.test(cfg.color||"")?parseInt(cfg.color.slice(1),16):0x5865F2;
+        const dmCfg=settings.dmWelcomeEmbedConfig||{};
+        const color=/^#[0-9a-fA-F]{6}$/.test(dmCfg.color||"")?parseInt(dmCfg.color.slice(1),16):0x5865F2;
         const embed=new EmbedBuilder().setColor(color).setDescription(content.slice(0,4096));
-        const title=applyWelcomeVariables(cfg.title||"",vars),image=safeImageUrl(applyWelcomeVariables(cfg.image||"",vars)),thumb=safeImageUrl(applyWelcomeVariables(cfg.thumbnail||"",vars)),footer=applyWelcomeVariables(cfg.footer||"",vars);
-        if(title)embed.setTitle(title.slice(0,256));if(cfg.dynamicImageEnabled)embed.setImage("attachment://welcome-card.png");else if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(cfg.timestamp!==false)embed.setTimestamp();
+        const title=applyWelcomeVariables(dmCfg.title||"",vars),image=safeImageUrl(applyWelcomeVariables(dmCfg.image||"",vars)),thumb=safeImageUrl(applyWelcomeVariables(dmCfg.thumbnail||"",vars)),footer=applyWelcomeVariables(dmCfg.footer||"",vars);
+        if(title)embed.setTitle(title.slice(0,256));if(dmCfg.dynamicImageEnabled)embed.setImage("attachment://welcome-card.png");else if(image)embed.setImage(image);if(thumb)embed.setThumbnail(thumb);if(footer)embed.setFooter({text:footer.slice(0,2048)});if(dmCfg.timestamp!==false)embed.setTimestamp();
         await member.send({embeds:[embed],files,allowedMentions:{parse:[]}});
       }else await member.send({content:content.slice(0,2000),files,allowedMentions:{parse:[]}});
     }
   } catch(error) { console.warn("DM Welcome could not be sent:",error.message); }
+});
+client.on("guildMemberUpdate",async(oldMember,newMember)=>{
+  if(oldMember.pending&&!newMember.pending){
+    await sendConfiguredWelcome(newMember,"screeningCompleted");
+  }
 });
 
 async function applyJoinRoles(member) {
