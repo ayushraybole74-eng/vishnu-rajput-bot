@@ -407,6 +407,57 @@ async function sendWelcome(channel,guild,settings,userId,isTest=false,providedMe
  }
 }
 
+
+function leaderboardIntervalMs(cfg={}){
+ const type=String(cfg.interval||"weekly");
+ if(type==="monthly")return 30*86400000;
+ if(type==="yearly")return 365*86400000;
+ if(type==="custom")return Math.max(1,Math.min(365,Number(cfg.customDays)||7))*86400000;
+ return 7*86400000;
+}
+async function makeLeaderboardImage(guild,settings){
+ const W=1600,H=1100,canvas=createCanvas(W,H),ctx=canvas.getContext("2d"),cfg=settings.leaderboard||{};
+ let drawn=false;
+ if(typeof cfg.backgroundImage==="string"&&/^https:\/\//i.test(cfg.backgroundImage)){
+  try{const u=new URL(cfg.backgroundImage);if(!["localhost","127.0.0.1","0.0.0.0"].includes(u.hostname)){const response=await fetch(u.href,{signal:AbortSignal.timeout(10000)});const type=String(response.headers.get("content-type")||"").toLowerCase();if(response.ok&&type.startsWith("image/")){const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<=8*1024*1024){const bg=await loadImage(bytes);const scale=Math.max(W/bg.width,H/bg.height);ctx.drawImage(bg,(W-bg.width*scale)/2,(H-bg.height*scale)/2,bg.width*scale,bg.height*scale);drawn=true;}}}}catch(e){console.warn("Leaderboard background unavailable:",e.message);}
+ }
+ if(!drawn){const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,"#101b3a");g.addColorStop(1,"#4a3181");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
+ ctx.fillStyle="rgba(5,10,25,"+(Math.max(0,Math.min(90,Number(cfg.overlayOpacity)||48))/100)+")";ctx.fillRect(0,0,W,H);
+ const title=String(cfg.title||"SERVER LEADERBOARD").slice(0,60);
+ ctx.fillStyle="#fff";ctx.textAlign="center";ctx.font="900 58px Arial";ctx.fillText(title,W/2,92);
+ ctx.font="24px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText(String(guild.name).slice(0,70),W/2,132);
+ const entries=Object.entries(settings.levelingMembers||{}).map(([id,v])=>({id,level:Math.max(0,Number(v.level)||0),xp:Math.max(0,Number(v.xp)||0)})).sort((a,b)=>b.level-a.level||b.xp-a.xp).slice(0,10);
+ const rows=[];
+ for(const e of entries){const member=guild.members.cache.get(e.id)||await guild.members.fetch(e.id).catch(()=>null);if(member)rows.push({...e,member});}
+ if(!rows.length){ctx.font="32px Arial";ctx.fillStyle="#fff";ctx.fillText("No XP members yet",W/2,550);}
+ const podium=[rows[1],rows[0],rows[2]],podiumX=[390,800,1210],podiumY=[340,260,340],podiumH=[280,360,280],podiumColors=["#9aa8c7","#ffd166","#cd8b63"];
+ for(let i=0;i<podium.length;i++){const e=podium[i];if(!e)continue;const x=podiumX[i],y=podiumY[i],h=podiumH[i];ctx.fillStyle="rgba(16,25,50,.86)";ctx.beginPath();ctx.roundRect(x-165,y,330,h,24);ctx.fill();ctx.strokeStyle=podiumColors[i];ctx.lineWidth=5;ctx.stroke();ctx.fillStyle=podiumColors[i];ctx.font="900 34px Arial";ctx.textAlign="center";ctx.fillText("#"+(i===0?2:i===1?1:3),x,y+48);try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:256}));ctx.save();ctx.beginPath();ctx.arc(x,y+120,66,0,Math.PI*2);ctx.clip();ctx.drawImage(av,x-66,y+54,132,132);ctx.restore();}catch{}ctx.fillStyle="#fff";ctx.font="bold 27px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,18),x,y+220);ctx.font="bold 23px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText("LEVEL "+e.level,x,y+258);ctx.fillText(e.xp.toLocaleString()+" EXP",x,y+292);}
+ const rest=rows.slice(3);ctx.textAlign="left";
+ for(let i=0;i<rest.length;i++){const e=rest[i],y=760+i*62;ctx.fillStyle="rgba(12,20,42,.88)";ctx.beginPath();ctx.roundRect(180,y,1240,52,14);ctx.fill();ctx.fillStyle="#9fb2ff";ctx.font="bold 24px Arial";ctx.fillText("#"+(i+4),210,y+35);try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:64}));ctx.save();ctx.beginPath();ctx.arc(300,y+26,21,0,Math.PI*2);ctx.clip();ctx.drawImage(av,279,y+5,42,42);ctx.restore();}catch{}ctx.fillStyle="#fff";ctx.font="bold 22px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,28),340,y+34);ctx.textAlign="right";ctx.fillStyle="#cbd5ff";ctx.fillText("LEVEL "+e.level+"  •  "+e.xp.toLocaleString()+" EXP",1380,y+34);ctx.textAlign="left";}
+ return new AttachmentBuilder(canvas.toBuffer("image/png"),{name:"server-leaderboard.png"});
+}
+async function sendServerLeaderboard(guild,settings,channelId){
+ const channel=guild.channels.cache.get(String(channelId))||await guild.channels.fetch(String(channelId)).catch(()=>null);
+ if(!channel||!channel.isTextBased())throw new Error("Selected leaderboard channel is unavailable.");
+ const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);
+ if(!perms?.has(["ViewChannel","SendMessages","AttachFiles"]))throw new Error("Bot needs View Channel, Send Messages and Attach Files permissions in the leaderboard channel.");
+ const image=await makeLeaderboardImage(guild,settings);
+ await channel.send({content:"🏆 **"+String(settings.leaderboard?.title||"Server Leaderboard").slice(0,100)+"**",files:[image],allowedMentions:{parse:[]}});
+}
+async function checkLeaderboardSchedules(){
+ const now=Date.now();
+ for(const guild of client.guilds.cache.values()){
+  const settings=settingsCache[guild.id],cfg=settings?.leaderboard;
+  if(!cfg?.enabled||!cfg.channelId||!Number(cfg.nextRunAt)||now<Number(cfg.nextRunAt))continue;
+  try{
+   await sendServerLeaderboard(guild,settings,cfg.channelId);
+   const nextRunAt=now+leaderboardIntervalMs(cfg);
+   cfg.nextRunAt=nextRunAt;cfg.lastSentAt=now;
+   await fetch(dashboardUrl+"/internal/leaderboard/sent",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:guild.id,lastSentAt:now,nextRunAt}),signal:AbortSignal.timeout(10000)}).then(r=>{if(!r.ok)throw new Error("Dashboard schedule state returned "+r.status);});
+  }catch(error){console.warn("Scheduled leaderboard failed for "+guild.name+":",error.message);}
+ }
+}
+
 client.once("ready", () => {
   console.log(`Vishnu Rajput Bot online: ${client.user.tag}`);
   syncSettings();
@@ -419,6 +470,8 @@ client.once("ready", () => {
   }, 15000);
   // Voice XP scheduler: award once per active voice member each minute.
   setInterval(async()=>{for(const guild of client.guilds.cache.values()){const settings=getSettings(guild.id);if(!settings.leveling?.enabled||!settings.leveling?.voiceXp)continue;for(const state of guild.voiceStates.cache.values()){if(state.channelId&&state.member)try{await awardVoiceXp(guild,state.member,settings);}catch(error){console.warn("Voice XP tick failed:",error.message);}}}},60000);
+  let leaderboardCheckRunning=false;
+  setInterval(async()=>{if(leaderboardCheckRunning)return;leaderboardCheckRunning=true;try{await checkLeaderboardSchedules();}catch(e){console.warn("Leaderboard scheduler error:",e.message);}finally{leaderboardCheckRunning=false;}},60000);
   let youtubeCheckRunning = false;
   let kickCheckRunning = false;
   setInterval(async () => {
@@ -875,6 +928,7 @@ app.post("/internal/guilds/:guildId/test-goodbye",requireSyncSecret,async(req,re
  }catch(error){console.error("Goodbye test failed:",error);res.status(502).json({error:error.message||"Could not send Goodbye test."});}
 });
 
+app.post("/internal/guilds/:guildId/leaderboard",requireSyncSecret,async(req,res)=>{const guild=client.guilds.cache.get(String(req.params.guildId));if(!guild)return res.status(404).json({error:"Bot is not in this server."});try{const settings=getSettings(guild.id);const cfg=settings.leaderboard||{};const channelId=String(req.body?.channelId||cfg.channelId||"");if(!channelId)return res.status(400).json({error:"Choose a leaderboard channel first."});await sendServerLeaderboard(guild,settings,channelId);res.json({ok:true});}catch(error){res.status(502).json({error:error.message||"Could not send leaderboard."});}});
 app.post("/internal/guilds/:guildId/test-level-card",requireSyncSecret,async(req,res)=>{
  const guild=client.guilds.cache.get(req.params.guildId);if(!guild)return res.status(404).json({error:"Bot is not in this server."});
  try{const cfg=req.body?.leveling||{};if(!cfg.channelId)return res.status(400).json({error:"Choose a Level Up announcement channel first."});const channel=guild.channels.cache.get(String(cfg.channelId))||await guild.channels.fetch(String(cfg.channelId)).catch(()=>null);if(!channel||!channel.isTextBased())return res.status(400).json({error:"Selected Level Up channel is unavailable."});const me=guild.members.me||await guild.members.fetchMe(),perms=channel.permissionsFor(me);if(!perms?.has("ViewChannel")||!perms?.has("SendMessages")||!perms?.has("AttachFiles"))return res.status(403).json({error:"Bot needs View Channel, Send Messages and Attach Files permissions in the Level Up channel."});const userId=String(req.body?.userId||"");if(!/^\d{17,20}$/.test(userId))return res.status(400).json({error:"Could not identify the signed-in Discord account. Please log in again."});const member=guild.members.cache.get(userId)||await guild.members.fetch(userId).catch(()=>null);if(!member)return res.status(400).json({error:"Your signed-in Discord account must be a member of this server to preview its Level Up card."});const file=await makeRankCard(member,{level:12,xp:1250,rank:4},cfg,true);await channel.send({content:"🧪 **Rank Card Preview**",files:[file],allowedMentions:{parse:[]}});res.json({ok:true});}catch(error){console.error("Level card test failed:",error);res.status(500).json({error:error.message||"Could not send rank-card test."});}
