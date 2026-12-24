@@ -438,11 +438,9 @@ async function makeLeaderboardImage(guild,settings){
  const title=String(cfg.title||"SERVER LEADERBOARD").slice(0,60);
  ctx.fillStyle="#fff";ctx.textAlign="center";ctx.font="900 58px Arial";ctx.fillText(title,W/2,82);
  ctx.font="24px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText(String(guild.name).slice(0,70),W/2,120);
- const entries=Object.entries(settings.levelingMembers||{}).map(([id,v])=>({id,level:Math.max(0,Number(v.level)||0),xp:Math.max(0,Number(v.xp)||0),totalXp:leaderboardTotalXp(v)}));
- const rows=[];
- for(const e of entries){const member=guild.members.cache.get(e.id)||await guild.members.fetch(e.id).catch(()=>null);if(member&&!member.user.bot)rows.push({...e,member});}
- rows.sort((a,b)=>b.totalXp-a.totalXp||b.level-a.level||b.xp-a.xp);
- const top=rows.slice(0,10);
+ const entries=Object.entries(settings.levelingMembers||{}).map(([id,v])=>({id,level:Math.max(0,Number(v.level)||0),xp:Math.max(0,Number(v.xp)||0),totalXp:leaderboardTotalXp(v)})).sort((a,b)=>b.totalXp-a.totalXp||b.level-a.level||b.xp-a.xp);
+ const top=[];
+ for(const e of entries){const member=guild.members.cache.get(e.id)||await guild.members.fetch(e.id).catch(()=>null);if(member&&!member.user.bot)top.push({...e,member});if(top.length===10)break;}
  if(!top.length){ctx.font="32px Arial";ctx.fillStyle="#fff";ctx.fillText("No XP members yet",W/2,600);}
  const podium=[top[1],top[0],top[2]],podiumX=[390,800,1210],podiumY=[270,220,270],podiumH=[330,380,330],podiumColors=["#9aa8c7","#ffd166","#cd8b63"];
  for(let i=0;i<podium.length;i++){
@@ -773,7 +771,7 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{const guild=newState.gui
 client.on("guildMemberRemove", member => {
  const settings=getSettings(member.guild.id),cfg=settings.leveling||{};
  if(!cfg.resetOnLeave)return;
- fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:member.guild.id,userId:member.id,xp:0,level:0}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Level reset on leave failed:",e.message));
+ fetch(dashboardUrl+"/internal/leveling/xp",{method:"POST",headers:{"Content-Type":"application/json","x-bot-sync-secret":syncSecret},body:JSON.stringify({guildId:member.guild.id,userId:member.id,xp:0,level:0,totalXp:0,chatXp:0,voiceXp:0}),signal:AbortSignal.timeout(8000)}).catch(e=>console.warn("Level reset on leave failed:",e.message));
 });
 client.on("error", error => console.error("Discord client error:", error));
 client.on("warn", warning => console.warn("Discord warning:", warning));
