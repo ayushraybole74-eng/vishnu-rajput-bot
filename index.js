@@ -322,9 +322,6 @@ async function createDynamicWelcomeImage(member,vars,config){
    const overlay=ctx.createLinearGradient(0,0,0,1080);
    overlay.addColorStop(0,rgba(oa));overlay.addColorStop(1,rgba(oa*.38));
    ctx.fillStyle=overlay;ctx.fillRect(0,0,1920,1080);
-   const shade=ctx.createLinearGradient(0,0,0,1080);
-   shade.addColorStop(0,"rgba(4,8,18,.08)");shade.addColorStop(1,"rgba(4,8,18,.32)");
-   ctx.fillStyle=shade;ctx.fillRect(0,0,1920,1080);
   }else ctx.clearRect(0,0,1920,1080);
  const st=d.shapeType||"none",ss=clamp(d.shapeSize,30,500,180)*1.6,sx=px(d.shapeX,15),sy=py(d.shapeY,50);
  if(st!=="none"){ctx.save();ctx.fillStyle=/^#[0-9a-fA-F]{6}$/.test(d.shapeColor||"")?d.shapeColor:"#5865f2";if(st==="circle"){ctx.beginPath();ctx.arc(sx,sy,ss/2,0,Math.PI*2);ctx.fill();}else if(st==="rounded"){ctx.beginPath();ctx.roundRect(sx-ss/2,sy-ss*.325,ss,ss*.65,24);ctx.fill();}else{ctx.fillRect(sx-ss/2,sy-ss*.325,ss,ss*.65);}ctx.restore();}
