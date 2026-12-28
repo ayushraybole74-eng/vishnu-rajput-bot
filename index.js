@@ -4,6 +4,7 @@ const express = require("express");
 const {
   Client,
   GatewayIntentBits,
+  AuditLogEvent,
   EmbedBuilder,
   ActionRowBuilder,
   ButtonBuilder,
@@ -644,26 +645,23 @@ client.on("guildMemberRemove", async member => {
   }
 });
 
-async function sendAuditLog(guild,eventKey,title,description,color=0x5865F2){
-  try{
-    const settings=getSettings(guild.id);
-    if(!settings.logsEnabled||!settings.logsChannelId||settings.logsEvents?.[eventKey]===false)return;
-    const channel=await guild.channels.fetch(settings.logsChannelId).catch(()=>null);
-    if(!channel||!channel.isTextBased())return;
-    const embed=new EmbedBuilder().setColor(color).setTitle(title).setDescription(String(description||"").slice(0,4000)).setTimestamp().setFooter({text:guild.name});
-    await channel.send({embeds:[embed],allowedMentions:{parse:[]}});
-  }catch(error){console.warn("Audit log failed:",error.message);}
+async function sendAuditLog(guild,eventKey,title,description,color=0x5865F2,actor=null){
+  try{const settings=getSettings(guild.id);if(!settings.logsEnabled||!settings.logsChannelId||settings.logsEvents?.[eventKey]===false)return;const channel=await guild.channels.fetch(settings.logsChannelId).catch(()=>null);if(!channel||!channel.isTextBased())return;const embed=new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(settings.logsEmbedColor||"")?settings.logsEmbedColor:color).setTitle(title).setDescription(String(description||"").slice(0,4000)).setTimestamp().setFooter({text:guild.name});if(actor)embed.setAuthor({name:actor.tag||actor.username||"Unknown moderator",iconURL:actor.displayAvatarURL?.({size:64})||undefined});await channel.send({embeds:[embed],allowedMentions:{parse:[]}});}catch(error){console.warn("Audit log failed:",error.message);}
 }
-client.on("roleCreate",role=>sendAuditLog(role.guild,"roleCreate","Role created","Role: **"+role.name+"**\nID: "+role.id,0x42C99A));
-client.on("roleDelete",role=>sendAuditLog(role.guild,"roleDelete","Role deleted","Role: **"+role.name+"**\nID: "+role.id,0xF17B86));
-client.on("roleUpdate",(oldRole,newRole)=>sendAuditLog(newRole.guild,"roleUpdate","Role updated","**"+oldRole.name+"** → **"+newRole.name+"**\nID: "+newRole.id));
+async function findAuditActor(guild,type,targetId){try{const logs=await guild.fetchAuditLogs({type,limit:6});return logs.entries.find(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<15000)?.executor||null;}catch{return null;}}
+client.on("roleCreate",async role=>sendAuditLog(role.guild,"roleCreate","Role created","Role: **"+role.name+"**\nID: "+role.id,0x42C99A,await findAuditActor(role.guild,AuditLogEvent.RoleCreate,role.id)));
+client.on("roleDelete",async role=>sendAuditLog(role.guild,"roleDelete","Role deleted","Role: **"+role.name+"**\nID: "+role.id,0xF17B86,await findAuditActor(role.guild,AuditLogEvent.RoleDelete,role.id)));
+client.on("roleUpdate",async(oldRole,newRole)=>sendAuditLog(newRole.guild,"roleUpdate","Role updated","**"+oldRole.name+"** → **"+newRole.name+"**\nColour: "+oldRole.hexColor+" → "+newRole.hexColor,0x5865F2,await findAuditActor(newRole.guild,AuditLogEvent.RoleUpdate,newRole.id)));
 client.on("guildMemberAdd",member=>sendAuditLog(member.guild,"memberJoin","Member joined",member.user.tag+" joined the server.",0x42C99A));
 client.on("guildMemberRemove",member=>sendAuditLog(member.guild,"memberLeave","Member left",(member.user?.tag||member.id)+" left the server.",0xF17B86));
 client.on("guildMemberUpdate",(oldMember,newMember)=>{
   if(oldMember.nickname!==newMember.nickname)sendAuditLog(newMember.guild,"memberUpdate","Member updated",newMember.user.tag+" changed nickname: "+(oldMember.nickname||"None")+" → "+(newMember.nickname||"None"));
 });
-client.on("channelCreate",channel=>{if(channel.guild)sendAuditLog(channel.guild,"channelCreate","Channel created","Channel: **#"+channel.name+"**\nID: "+channel.id,0x42C99A);});
-client.on("channelDelete",channel=>{if(channel.guild)sendAuditLog(channel.guild,"channelDelete","Channel deleted","Channel: **#"+channel.name+"**\nID: "+channel.id,0xF17B86);});
+client.on("channelCreate",async channel=>{if(channel.guild)sendAuditLog(channel.guild,"channelCreate","Channel created","Channel: **"+channel.name+"**\nType: "+channel.type+"\nID: "+channel.id,0x42C99A,await findAuditActor(channel.guild,AuditLogEvent.ChannelCreate,channel.id));});
+client.on("channelDelete",async channel=>{if(channel.guild)sendAuditLog(channel.guild,"channelDelete","Channel deleted","Channel: **"+channel.name+"**\nType: "+channel.type+"\nID: "+channel.id,0xF17B86,await findAuditActor(channel.guild,AuditLogEvent.ChannelDelete,channel.id));});
+client.on("channelUpdate",async(oldChannel,newChannel)=>{if(!newChannel.guild)return;const changes=[];if(oldChannel.name!==newChannel.name)changes.push("Name: "+oldChannel.name+" → "+newChannel.name);if(oldChannel.parentId!==newChannel.parentId)changes.push("Category changed");if(oldChannel.topic!==newChannel.topic)changes.push("Topic updated");if(changes.length)sendAuditLog(newChannel.guild,"channelUpdate","Channel updated","Channel: **"+newChannel.name+"**\n"+changes.join("\n"),0x5865F2,await findAuditActor(newChannel.guild,AuditLogEvent.ChannelUpdate,newChannel.id));});
+client.on("voiceStateUpdate",async(oldState,newState)=>{const guild=newState.guild||oldState.guild,member=newState.member||oldState.member;if(!guild||!member)return;const oldId=oldState.channelId,newId=newState.channelId,tag=member.user?.tag||member.id;if(!oldId&&newId)sendAuditLog(guild,"voiceJoin","Joined voice channel",tag+" joined <#"+newId+">.",0x42C99A,member.user);else if(oldId&&!newId)sendAuditLog(guild,"voiceLeave","Left voice channel",tag+" left <#"+oldId+">.",0xF17B86,member.user);else if(oldId&&newId&&oldId!==newId)sendAuditLog(guild,"voiceMove","Moved voice channel",tag+" moved from <#"+oldId+"> to <#"+newId+">.",0x5865F2,member.user);if(oldState.serverMute!==newState.serverMute)sendAuditLog(guild,"voiceMute",newState.serverMute?"Server muted":"Server unmuted",tag+" server mute changed.",0xF0B44C,member.user);if(oldState.serverDeaf!==newState.serverDeaf)sendAuditLog(guild,"voiceDeafen",newState.serverDeaf?"Server deafened":"Server undeafened",tag+" server deafen changed.",0xF0B44C,member.user);if(oldState.selfMute!==newState.selfMute)sendAuditLog(guild,"voiceSelfMute",newState.selfMute?"Mic muted":"Mic unmuted",tag+" changed their microphone mute.",0x5865F2,member.user);if(oldState.selfDeaf!==newState.selfDeaf)sendAuditLog(guild,"voiceSelfDeafen",newState.selfDeaf?"Self deafened":"Self undeafened",tag+" changed their self deafen.",0x5865F2,member.user);});
+client.on("guildAuditLogEntryCreate",async(entry,guild)=>{const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",name=target?.tag||target?.username||String(target?.id||"Unknown");if(entry.action===AuditLogEvent.MemberKick)sendAuditLog(guild,"memberKick","Member kicked",name+" was kicked.\nModerator: "+(actor?.tag||"Unknown")+"\nReason: "+reason,0xF17B86,actor);else if(entry.action===AuditLogEvent.MemberBanAdd)sendAuditLog(guild,"memberBan","Member banned",name+" was banned.\nModerator: "+(actor?.tag||"Unknown")+"\nReason: "+reason,0xF17B86,actor);else if(entry.action===AuditLogEvent.MemberBanRemove)sendAuditLog(guild,"memberUnban","Member unbanned",name+" was unbanned.\nModerator: "+(actor?.tag||"Unknown"),0x42C99A,actor);else if(entry.action===AuditLogEvent.MemberUpdate&&entry.changes?.some(c=>c.key==="communication_disabled_until"))sendAuditLog(guild,"memberTimeout","Member timeout updated",name+" timeout changed.\nModerator: "+(actor?.tag||"Unknown")+"\nReason: "+reason,0xF0B44C,actor);});
 client.on("messageDelete",message=>{if(message.guild&&!message.author?.bot)sendAuditLog(message.guild,"messageDelete","Message deleted","Author: "+(message.author?.tag||"Unknown")+"\nChannel: <#"+message.channelId+">\n"+(message.content||"Message content unavailable"));});
 client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot)sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+(newMessage.author?.tag||"Unknown")+"\nChannel: <#"+newMessage.channelId+">\nBefore: "+(oldMessage.content||"Unavailable")+"\nAfter: "+(newMessage.content||"Unavailable"));});
 
