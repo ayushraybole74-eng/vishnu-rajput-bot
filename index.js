@@ -793,18 +793,19 @@ client.on("messageCreate", message => {
   }
 });
 client.on("messageDelete",async message=>{
-  if(!message.guild)return;
+  const guild=message.guild||message.channel?.guild;
+  if(!guild)return;
   const snapshot=deletedMessageSnapshots.get(message.id)||null;
   deletedMessageSnapshots.delete(message.id);
   let resolved=message;
-  if(message.partial && !snapshot) resolved=await message.fetch().catch(()=>message);
+  if(message.partial&&!snapshot)resolved=await message.fetch().catch(()=>message);
   const user=snapshot?.author||resolved.author||message.author||null;
   if(user?.bot)return;
   const content=snapshot?.content??resolved.content??"";
   let deleter=null;
   for(let attempt=0;attempt<8&&!deleter;attempt++){
     try{
-      const logs=await message.guild.fetchAuditLogs({type:AuditLogEvent.MessageDelete,limit:15});
+      const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MessageDelete,limit:15});
       const entry=logs.entries
         .filter(e=>String(e.target?.id||"")===String(user?.id||"")&&Date.now()-e.createdTimestamp<20000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(message.channelId)))
         .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
@@ -813,8 +814,9 @@ client.on("messageDelete",async message=>{
     if(!deleter&&attempt<7)await new Promise(resolve=>setTimeout(resolve,400));
   }
   const deletedBy=deleter?"Deleted by: "+auditMention(deleter):"Deleted by: Moderator not identified (no matching audit-log entry)";
-  const description=deletedBy+"\\nAuthor: "+auditMention(user)+"\\nChannel: <#"+message.channelId+">\\nContent: "+(content||"Message content unavailable");
-  sendAuditLog(message.guild,"messageDelete","Message deleted",description,0xF17B86,deleter||user,auditAvatar(deleter||user),[deleter,user]);
+  const channelId=message.channelId||resolved.channelId;
+  const description=deletedBy+"\\nAuthor: "+auditMention(user)+"\\nChannel: <#"+channelId+">\\nContent: "+(content||"Message content unavailable");
+  sendAuditLog(guild,"messageDelete","Message deleted",description,0xF17B86,deleter,auditAvatar(user),[deleter,user]);
 });
 client.on("messageUpdate",async(oldMessage,newMessage)=>{
   try{
