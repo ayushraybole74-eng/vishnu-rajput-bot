@@ -670,12 +670,20 @@ client.on("roleUpdate",async(oldRole,newRole)=>{const actor=await findAuditActor
 client.on("guildUpdate",async(oldGuild,newGuild)=>{const changes=[];for(const [key,label] of [["name","Server name"],["description","Description"],["verificationLevel","Verification level"],["explicitContentFilter","Content filter"],["preferredLocale","Preferred locale"],["icon","Server icon"],["banner","Banner"]])if(oldGuild[key]!==newGuild[key])changes.push(label+" changed");if(changes.length){const actor=await findAuditActor(newGuild,AuditLogEvent.GuildUpdate,newGuild.id);sendAuditLog(newGuild,"serverUpdate","Server updated",changes.join("\n")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,newGuild.iconURL?.({size:128})||auditAvatar(actor));}});
 client.on("guildMemberAdd",member=>sendAuditLog(member.guild,"memberJoin","Member joined",auditMention(member.user)+" joined the server.",0x42C99A,member.user,auditAvatar(member.user),[member.user]));
 client.on("guildMemberRemove",async member=>{
+  const target=member.user||{id:member.id};
+  // A ban also emits guildMemberRemove. Check both moderation actions before
+  // treating the departure as a voluntary leave.
   const kickEntry=await findAuditEntry(member.guild,AuditLogEvent.MemberKick,member.id);
   if(kickEntry){
-    sendModerationLogOnce(member.guild,"memberKick",kickEntry.id,"Member kicked","Moderator: "+auditMention(kickEntry.executor)+"\nMember: "+auditMention(member.user||{id:member.id})+"\nReason: "+(kickEntry.reason||"No reason provided"),0xF17B86,kickEntry.executor,auditAvatar(member.user||kickEntry.executor),[kickEntry.executor,member.user||{id:member.id}]);
+    sendModerationLogOnce(member.guild,"memberKick",kickEntry.id,"Member kicked","Moderator: "+auditMention(kickEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(kickEntry.reason||"No reason provided"),0xF17B86,kickEntry.executor,auditAvatar(kickEntry.executor),[kickEntry.executor,target]);
     return;
   }
-  sendAuditLog(member.guild,"memberLeave","Member left",auditMention(member.user||{id:member.id})+" left the server.",0xF17B86,member.user||null,auditAvatar(member.user),[member.user||{id:member.id}]);
+  const banEntry=await findAuditEntry(member.guild,AuditLogEvent.MemberBanAdd,member.id);
+  if(banEntry){
+    sendModerationLogOnce(member.guild,"memberBan","ban-add:"+member.id,"Member banned","Moderator: "+auditMention(banEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(banEntry.reason||"No reason provided"),0xF17B86,banEntry.executor,auditAvatar(banEntry.executor),[banEntry.executor,target]);
+    return;
+  }
+  sendAuditLog(member.guild,"memberLeave","Member left",auditMention(target)+" left the server.",0xF17B86,target,auditAvatar(target),[target]);
 });
 client.on("guildMemberUpdate",async(oldMember,newMember)=>{const actor=await findAuditActor(newMember.guild,AuditLogEvent.MemberUpdate,newMember.id);if(oldMember.nickname!==newMember.nickname)sendAuditLog(newMember.guild,"memberNickname","Nickname changed","Member: "+auditMention(newMember.user)+"\nBefore: "+(oldMember.nickname||"None")+"\nAfter: "+(newMember.nickname||"None")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);if(oldMember.avatar!==newMember.avatar)sendAuditLog(newMember.guild,"memberAvatar","Member avatar updated","Member: "+auditMention(newMember.user)+" updated their server avatar.\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);if(oldMember.pending!==newMember.pending)sendAuditLog(newMember.guild,"memberUpdate","Member screening updated","Member: "+auditMention(newMember.user)+" "+(newMember.pending?"entered":"completed")+" membership screening.",0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);const added=newMember.roles.cache.filter(role=>!oldMember.roles.cache.has(role.id)),removed=oldMember.roles.cache.filter(role=>!newMember.roles.cache.has(role.id));if(added.size||removed.size)sendAuditLog(newMember.guild,"memberRoleUpdate","Member roles updated","Member: "+auditMention(newMember.user)+"\nAdded: "+(added.map(role=>role.name).join(", ")||"None")+"\nRemoved: "+(removed.map(role=>role.name).join(", ")||"None")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[actor,newMember.user]);if(!oldMember.premiumSince&&newMember.premiumSince)sendAuditLog(newMember.guild,"memberBoost","Server boosted","Member: "+auditMention(newMember.user)+" started boosting the server.",0xF47FFF,newMember.user,auditAvatar(newMember.user),[newMember.user]);if(oldMember.premiumSince&&!newMember.premiumSince)sendAuditLog(newMember.guild,"memberUnboost","Boost ended","Member: "+auditMention(newMember.user)+" stopped boosting the server.",0xF17B86,newMember.user,auditAvatar(newMember.user),[newMember.user]);});
 client.on("channelCreate",async channel=>{if(!channel.guild)return;const actor=await findAuditActor(channel.guild,AuditLogEvent.ChannelCreate,channel.id);sendAuditLog(channel.guild,"channelCreate","Channel created","Channel: <#"+channel.id+">\nType: "+channel.type+"\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor));});
@@ -732,8 +740,7 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
   }
   if(oldState.selfMute!==newState.selfMute)sendAuditLog(guild,"voiceSelfMute",newState.selfMute?"Mic muted":"Mic unmuted","Member: "+auditMention(user)+" changed their own microphone mute.",0x5865F2,user,auditAvatar(user),[user]);
   if(oldState.selfDeaf!==newState.selfDeaf)sendAuditLog(guild,"voiceSelfDeafen",newState.selfDeaf?"Self deafened":"Self undeafened","Member: "+auditMention(user)+" changed their own self-deafen.",0x5865F2,user,auditAvatar(user),[user]);
-  if(oldState.selfVideo!==newState.selfVideo)sendAuditLog(guild,"voiceVideo",newState.selfVideo?"Camera enabled":"Camera disabled","Member: "+auditMention(user)+" · Channel: "+(newId?"<#"+newId+">":"Not connected"),0x5865F2,user,auditAvatar(user),[user]);
-  if(oldState.streaming!==newState.streaming)sendAuditLog(guild,"voiceStream",newState.streaming?"Screen share started":"Screen share stopped","Member: "+auditMention(user)+" · Channel: "+(newId?"<#"+newId+">":"Not connected"),0x5865F2,user,auditAvatar(user),[user]);
+  // Camera and screen-share events are intentionally not part of Logging.
 });
 client.on("guildBanAdd",async ban=>{
   const entry=await findAuditEntry(ban.guild,AuditLogEvent.MemberBanAdd,ban.user.id);const actor=entry?.executor||null;
