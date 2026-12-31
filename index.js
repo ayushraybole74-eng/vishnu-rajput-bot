@@ -3,6 +3,7 @@ require("dotenv").config();
 const express = require("express");
 const {
   Client,
+  Partials,
   GatewayIntentBits,
   AuditLogEvent,
   EmbedBuilder,
@@ -76,7 +77,8 @@ const client = new Client({
       }
     }
   },
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildVoiceStates]
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildVoiceStates],
+  partials: [Partials.Channel, Partials.Message]
 });
 let settingsCache = {};
 const youtubeLastVideo = new Map();
@@ -649,7 +651,7 @@ function auditName(user){return user?.displayName||user?.globalName||user?.usern
 function auditMention(user){return user?.id?"<@"+user.id+">":"Unknown";}
 function auditAvatar(user){try{return user?.displayAvatarURL?.({extension:"png",size:128})||null;}catch{return null;}}
 async function sendAuditLog(guild,eventKey,title,description,color=0x5865F2,actor=null,thumbnailUrl=null,targets=[]){
-  try{const settings=getSettings(guild.id),destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false)return;const channel=await guild.channels.fetch(destinationId).catch(()=>null);if(!channel||!channel.isTextBased())return;const actorName=auditName(actor);const baseDescription=String(description||"");const customTemplate=String(settings.logsEventMessages?.[eventKey]||"").trim();const renderedDescription=customTemplate?customTemplate.replace(/\{(title|description|server|actor)\}/gi,(_,key)=>({title,description:baseDescription,server:guild.name,actor:actorName}[key.toLowerCase()]??"")):baseDescription;const embed=new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(settings.logsEmbedColor||"")?settings.logsEmbedColor:color).setTitle(title).setDescription(renderedDescription.slice(0,4000)||"\u200b").setTimestamp().setFooter({text:guild.name});if(actor)embed.setAuthor({name:actorName,iconURL:auditAvatar(actor)||undefined});if(thumbnailUrl)embed.setThumbnail(thumbnailUrl);const allowed=[actor?.id,...targets.map(x=>x?.id)].filter(Boolean);await channel.send({embeds:[embed],allowedMentions:{parse:[],users:allowed}});}catch(error){console.warn("Audit log failed:",error.message);}
+  try{let settings=getSettings(guild.id),destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){await refreshSettings();settings=getSettings(guild.id);destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;}if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){console.warn("Audit log skipped: logging disabled, event disabled, or channel missing.",{guildId:guild.id,eventKey,logsEnabled:!!settings.logsEnabled,channelConfigured:!!destinationId,eventEnabled:settings.logsEvents?.[eventKey]!==false});return;}const channel=await guild.channels.fetch(destinationId).catch(error=>{console.warn("Audit log channel fetch failed:",{guildId:guild.id,eventKey,channelId:destinationId,message:error.message});return null;});if(!channel||!channel.isTextBased()){console.warn("Audit log destination is not a text channel:",{guildId:guild.id,eventKey,channelId:destinationId});return;}const actorName=auditName(actor);const baseDescription=String(description||"");const customTemplate=String(settings.logsEventMessages?.[eventKey]||"").trim();const renderedDescription=customTemplate?customTemplate.replace(/\{(title|description|server|actor)\}/gi,(_,key)=>({title,description:baseDescription,server:guild.name,actor:actorName}[key.toLowerCase()]??"")):baseDescription;const embed=new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(settings.logsEmbedColor||"")?settings.logsEmbedColor:color).setTitle(title).setDescription(renderedDescription.slice(0,4000)||"\u200b").setTimestamp().setFooter({text:guild.name});if(actor)embed.setAuthor({name:actorName,iconURL:auditAvatar(actor)||undefined});if(thumbnailUrl)embed.setThumbnail(thumbnailUrl);const allowed=[actor?.id,...targets.map(x=>x?.id)].filter(Boolean);await channel.send({embeds:[embed],allowedMentions:{parse:[],users:allowed}});}catch(error){console.warn("Audit log failed:",error.message);}
 }
 const recentModerationLogs=new Map();
 function sendModerationLogOnce(guild,eventKey,auditId,title,description,color,actor,thumbnailUrl,targets=[]){
@@ -728,7 +730,7 @@ client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
   else if(entry.action===AuditLogEvent.MemberBanRemove)sendModerationLogOnce(guild,"memberUnban","ban-remove:"+targetId,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0x42C99A,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberUpdate&&entry.changes?.some(c=>c.key==="communication_disabled_until"))sendAuditLog(guild,"memberTimeout","Member timeout updated","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF0B44C,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
 });
-client.on("messageDelete",message=>{if(message.guild&&!message.author?.bot){const user=message.author;sendAuditLog(message.guild,"messageDelete","Message deleted","Author: "+auditMention(user)+"\nChannel: <#"+message.channelId+">\nContent: "+(message.content||"Message content unavailable"),0xF17B86,user,auditAvatar(user),[user]);}});
+client.on("messageDelete",async message=>{if(!message.guild)return;let resolved=message;if(message.partial)resolved=await message.fetch().catch(()=>message);const user=resolved.author||message.author||null;if(user?.bot)return;sendAuditLog(message.guild,"messageDelete","Message deleted","Author: "+auditMention(user)+"\nChannel: <#"+message.channelId+">\nContent: "+(resolved.content||"Message content unavailable"),0xF17B86,user,auditAvatar(user),[user]);});
 client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot){const user=newMessage.author;sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+auditMention(user)+"\nChannel: <#"+newMessage.channelId+">\nBefore:\n"+(oldMessage.content||"Unavailable")+"\nAfter:\n"+(newMessage.content||"Unavailable"),0x5865F2,user,auditAvatar(user),[user]);}});
 client.on("messageDeleteBulk",(messages,channel)=>{if(channel.guild)sendAuditLog(channel.guild,"messageBulkDelete","Bulk messages deleted",messages.size+" messages were deleted in <#"+channel.id+">.");});
 client.on("channelPinsUpdate",async channel=>{if(!channel.guild)return;const actor=await findAuditActor(channel.guild,AuditLogEvent.MessagePin,channel.id);sendAuditLog(channel.guild,"messagePin","Message pins updated","Pins changed in <#"+channel.id+"> by "+auditMention(actor),0x5865F2,actor,auditAvatar(actor));});
