@@ -651,7 +651,7 @@ function auditName(user){return user?.displayName||user?.globalName||user?.usern
 function auditMention(user){return user?.id?"<@"+user.id+">":"Unknown";}
 function auditAvatar(user){try{return user?.displayAvatarURL?.({extension:"png",size:128})||null;}catch{return null;}}
 async function sendAuditLog(guild,eventKey,title,description,color=0x5865F2,actor=null,thumbnailUrl=null,targets=[]){
-  try{let settings=getSettings(guild.id),destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){await refreshSettings();settings=getSettings(guild.id);destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;}if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){console.warn("Audit log skipped: logging disabled, event disabled, or channel missing.",{guildId:guild.id,eventKey,logsEnabled:!!settings.logsEnabled,channelConfigured:!!destinationId,eventEnabled:settings.logsEvents?.[eventKey]!==false});return;}const channel=await guild.channels.fetch(destinationId).catch(error=>{console.warn("Audit log channel fetch failed:",{guildId:guild.id,eventKey,channelId:destinationId,message:error.message});return null;});if(!channel||!channel.isTextBased()){console.warn("Audit log destination is not a text channel:",{guildId:guild.id,eventKey,channelId:destinationId});return;}const actorName=auditName(actor);const baseDescription=String(description||"");const customTemplate=String(settings.logsEventMessages?.[eventKey]||"").trim();const renderedDescription=customTemplate?customTemplate.replace(/\{(title|description|server|actor)\}/gi,(_,key)=>({title,description:baseDescription,server:guild.name,actor:actorName}[key.toLowerCase()]??"")):baseDescription;const embed=new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(settings.logsEmbedColor||"")?settings.logsEmbedColor:color).setTitle(title).setDescription(renderedDescription.slice(0,4000)||"\u200b").setTimestamp().setFooter({text:guild.name});if(actor)embed.setAuthor({name:actorName,iconURL:auditAvatar(actor)||undefined});if(thumbnailUrl)embed.setThumbnail(thumbnailUrl);const allowed=[actor?.id,...targets.map(x=>x?.id)].filter(Boolean);await channel.send({embeds:[embed],allowedMentions:{parse:[],users:allowed}});}catch(error){console.warn("Audit log failed:",error.message);}
+  try{let settings=getSettings(guild.id),destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){await refreshSettings();settings=getSettings(guild.id);destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;}if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){console.warn("Audit log skipped: logging disabled, event disabled, or channel missing.",{guildId:guild.id,eventKey,logsEnabled:!!settings.logsEnabled,channelConfigured:!!destinationId,eventEnabled:settings.logsEvents?.[eventKey]!==false});return;}const channel=await guild.channels.fetch(destinationId).catch(error=>{console.warn("Audit log channel fetch failed:",{guildId:guild.id,eventKey,channelId:destinationId,message:error.message});return null;});if(!channel||!channel.isTextBased()){console.warn("Audit log destination is not a text channel:",{guildId:guild.id,eventKey,channelId:destinationId});return;}const actorName=auditName(actor);const baseDescription=String(description||"");const customTemplate=String(settings.logsEventMessages?.[eventKey]||"").trim();const renderedDescription=customTemplate?customTemplate.replace(/\{(title|description|server|actor)\}/gi,(_,key)=>({title,description:baseDescription,server:guild.name,actor:actorName}[key.toLowerCase()]??"")):baseDescription;const embed=new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(settings.logsEmbedColor||"")?settings.logsEmbedColor:color).setTitle(title).setDescription(renderedDescription.slice(0,4000)||"\u200b").setTimestamp().setFooter({text:guild.name});if(actor)embed.setAuthor({name:actorName,iconURL:auditAvatar(actor)||undefined});const actionAvatar=auditAvatar(actor);if(actionAvatar)embed.setThumbnail(actionAvatar);else if(thumbnailUrl)embed.setThumbnail(thumbnailUrl);const allowed=[actor?.id,...targets.map(x=>x?.id)].filter(Boolean);await channel.send({embeds:[embed],allowedMentions:{parse:[],users:allowed}});}catch(error){console.warn("Audit log failed:",error.message);}
 }
 const recentModerationLogs=new Map();
 function sendModerationLogOnce(guild,eventKey,auditId,title,description,color,actor,thumbnailUrl,targets=[]){
@@ -664,9 +664,7 @@ function sendModerationLogOnce(guild,eventKey,auditId,title,description,color,ac
 }
 async function findAuditEntry(guild,type,targetId,matchKeys=[]){for(let attempt=0;attempt<8;attempt++){try{const logs=await guild.fetchAuditLogs({type,limit:15});const entry=logs.entries.filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<30000&&(!matchKeys.length||e.changes?.some(c=>matchKeys.includes(c.key)))).sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];if(entry)return entry;}catch(error){console.warn("Could not read audit actor:",{type,targetId,message:error.message});return null;}if(attempt<7)await new Promise(resolve=>setTimeout(resolve,400));}console.warn("Audit actor unavailable:",{guildId:guild.id,type,targetId});return null;}
 async function findAuditActor(guild,type,targetId,matchKeys=[]){return (await findAuditEntry(guild,type,targetId,matchKeys))?.executor||null;}
-client.on("roleCreate",async role=>{const actor=await findAuditActor(role.guild,AuditLogEvent.RoleCreate,role.id);sendAuditLog(role.guild,"roleCreate","Role created","Role: **"+role.name+"**\nCreated by: "+auditMention(actor),0x42C99A,actor,null,[actor]);});
-client.on("roleDelete",async role=>{const actor=await findAuditActor(role.guild,AuditLogEvent.RoleDelete,role.id);sendAuditLog(role.guild,"roleDelete","Role deleted","Role: **"+role.name+"**\nDeleted by: "+auditMention(actor),0xF17B86,actor,null,[actor]);});
-client.on("roleUpdate",async(oldRole,newRole)=>{const actor=await findAuditActor(newRole.guild,AuditLogEvent.RoleUpdate,newRole.id);const changes=[];for(const [key,label] of [["name","Name"],["hexColor","Colour"],["hoist","Displayed separately"],["mentionable","Mentionable"],["permissions","Permissions"],["icon","Role icon"]])if(oldRole[key]!==newRole[key])changes.push(label+" changed");sendAuditLog(newRole.guild,"roleUpdate","Role updated","Role: **"+newRole.name+"**\n"+(changes.join("\n")||"Role settings changed")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,null,[actor]);});
+// Role audit events are logged from guildAuditLogEntryCreate below so the executor comes directly from the event.
 client.on("guildUpdate",async(oldGuild,newGuild)=>{const changes=[];for(const [key,label] of [["name","Server name"],["description","Description"],["verificationLevel","Verification level"],["explicitContentFilter","Content filter"],["preferredLocale","Preferred locale"],["icon","Server icon"],["banner","Banner"]])if(oldGuild[key]!==newGuild[key])changes.push(label+" changed");if(changes.length){const actor=await findAuditActor(newGuild,AuditLogEvent.GuildUpdate,newGuild.id);sendAuditLog(newGuild,"serverUpdate","Server updated",changes.join("\n")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,newGuild.iconURL?.({size:128})||auditAvatar(actor));}});
 client.on("guildMemberAdd",member=>sendAuditLog(member.guild,"memberJoin","Member joined",auditMention(member.user)+" joined the server.",0x42C99A,member.user,auditAvatar(member.user),[member.user]));
 client.on("guildMemberRemove",async member=>{
@@ -687,17 +685,18 @@ client.on("guildMemberRemove",async member=>{
 });
 client.on("guildMemberUpdate",async(oldMember,newMember)=>{const actor=await findAuditActor(newMember.guild,AuditLogEvent.MemberUpdate,newMember.id);if(oldMember.nickname!==newMember.nickname)sendAuditLog(newMember.guild,"memberNickname","Nickname changed","Member: "+auditMention(newMember.user)+"\nBefore: "+(oldMember.nickname||"None")+"\nAfter: "+(newMember.nickname||"None")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);if(oldMember.avatar!==newMember.avatar)sendAuditLog(newMember.guild,"memberAvatar","Member avatar updated","Member: "+auditMention(newMember.user)+" updated their server avatar.\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);if(oldMember.pending!==newMember.pending)sendAuditLog(newMember.guild,"memberUpdate","Member screening updated","Member: "+auditMention(newMember.user)+" "+(newMember.pending?"entered":"completed")+" membership screening.",0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);const added=newMember.roles.cache.filter(role=>!oldMember.roles.cache.has(role.id)),removed=oldMember.roles.cache.filter(role=>!newMember.roles.cache.has(role.id));if(added.size||removed.size)sendAuditLog(newMember.guild,"memberRoleUpdate","Member roles updated","Member: "+auditMention(newMember.user)+"\nAdded: "+(added.map(role=>role.name).join(", ")||"None")+"\nRemoved: "+(removed.map(role=>role.name).join(", ")||"None")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[actor,newMember.user]);if(!oldMember.premiumSince&&newMember.premiumSince)sendAuditLog(newMember.guild,"memberBoost","Server boosted","Member: "+auditMention(newMember.user)+" started boosting the server.",0xF47FFF,newMember.user,auditAvatar(newMember.user),[newMember.user]);if(oldMember.premiumSince&&!newMember.premiumSince)sendAuditLog(newMember.guild,"memberUnboost","Boost ended","Member: "+auditMention(newMember.user)+" stopped boosting the server.",0xF17B86,newMember.user,auditAvatar(newMember.user),[newMember.user]);});
 async function findVoiceAction(guild,targetId,key,newValue){
-  // Discord can publish the voice-state gateway event before its audit-log
-  // entry is readable. Retry briefly and select the newest matching entry.
-  for(let attempt=0;attempt<7;attempt++){
+  // Voice-state gateway updates can arrive before Discord exposes the
+  // corresponding member-update audit entry. Retry longer and compare
+  // boolean values defensively across discord.js/API representations.
+  for(let attempt=0;attempt<15;attempt++){
     try{
-      const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberUpdate,limit:12});
+      const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberUpdate,limit:25});
       const entry=logs.entries
-        .filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<20000&&e.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue)))
+        .filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<30000&&e.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue||String(change.new)===String(newValue))))
         .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
-      if(entry)return entry;
-    }catch(error){console.warn("Voice audit lookup failed:",error.message);return null;}
-    if(attempt<6)await new Promise(resolve=>setTimeout(resolve,500));
+      if(entry?.executor)return entry;
+    }catch(error){console.warn("Voice audit lookup failed:",error.message);}
+    if(attempt<14)await new Promise(resolve=>setTimeout(resolve,500));
   }
   console.warn("Voice audit actor unavailable:",{guildId:guild.id,targetId,key});
   return null;
@@ -713,27 +712,29 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
     sendAuditLog(guild,"voiceLeave","Left voice channel",(actor?"Disconnected by: "+auditMention(actor)+"\n":"Disconnected by: Not available (audit log)\n")+ "Member: "+auditMention(user)+"\nVoice channel: <#"+oldId+">",0xF17B86,actor,auditAvatar(user),[actor,user]);
   }else if(oldId&&newId&&oldId!==newId){
     let actor=null,entry=null;
-    for(let attempt=0;attempt<7&&!entry;attempt++){
+    // Match the moved member first. Some Discord audit-log payloads omit
+    // extra.channel, so only reject a destination when it is explicitly present
+    // and conflicts with the observed destination.
+    for(let attempt=0;attempt<15&&!entry;attempt++){
       try{
-        const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberMove,limit:12});
+        const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberMove,limit:25});
         entry=logs.entries
-          .filter(e=>String(e.target?.id||"")===member.id&&Date.now()-e.createdTimestamp<20000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(newId)))
+          .filter(e=>String(e.target?.id||"")===String(member.id)&&Date.now()-e.createdTimestamp<30000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(newId)))
           .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0]||null;
         actor=entry?.executor||null;
-      }catch(error){console.warn("Voice move audit lookup failed:",error.message);break;}
-      if(!entry&&attempt<6)await new Promise(resolve=>setTimeout(resolve,500));
+      }catch(error){console.warn("Voice move audit lookup failed:",error.message);}
+      if(!actor&&attempt<14)await new Promise(resolve=>setTimeout(resolve,500));
     }
-    if(!actor)console.warn("Voice move actor unavailable:",{guildId:guild.id,memberId:member.id,from:oldId,to:newId});
     const movedBy=actor?"Moved by: "+auditMention(actor):"Moved by: Not available (audit-log entry not found)";
     sendAuditLog(guild,"voiceMove","Moved voice channel",movedBy+"\nMember: "+auditMention(user)+"\nFrom: <#"+oldId+">\nTo: <#"+newId+">",0x5865F2,actor,auditAvatar(user),[actor,user]);
   }
   if(oldState.serverMute!==newState.serverMute){
     const entry=await findVoiceAction(guild,member.id,"mute",newState.serverMute),actor=entry?.executor||null;
-    sendAuditLog(guild,"voiceMute",newState.serverMute?"Server muted":"Server unmuted",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+" "+(newState.serverMute?"muted ":"unmuted ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
+    sendAuditLog(guild,"voiceMute",newState.serverMute?"Server muted":"Server unmuted",(actor?"Moderator: "+auditMention(actor):"Moderator unavailable (Discord audit entry not found)")+" "+(newState.serverMute?"muted ":"unmuted ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
   }
   if(oldState.serverDeaf!==newState.serverDeaf){
     const entry=await findVoiceAction(guild,member.id,"deaf",newState.serverDeaf),actor=entry?.executor||null;
-    sendAuditLog(guild,"voiceDeafen",newState.serverDeaf?"Server deafened":"Server undeafened",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+" "+(newState.serverDeaf?"deafened ":"undeafened ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
+    sendAuditLog(guild,"voiceDeafen",newState.serverDeaf?"Server deafened":"Server undeafened",(actor?"Moderator: "+auditMention(actor):"Moderator unavailable (Discord audit entry not found)")+" "+(newState.serverDeaf?"deafened ":"undeafened ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
   }
   if(oldState.selfMute!==newState.selfMute)sendAuditLog(guild,"voiceSelfMute",newState.selfMute?"Mic muted":"Mic unmuted","Member: "+auditMention(user)+" changed their own microphone mute.",0x5865F2,user,auditAvatar(user),[user]);
   if(oldState.selfDeaf!==newState.selfDeaf)sendAuditLog(guild,"voiceSelfDeafen",newState.selfDeaf?"Self deafened":"Self undeafened","Member: "+auditMention(user)+" changed their own self-deafen.",0x5865F2,user,auditAvatar(user),[user]);
@@ -748,14 +749,27 @@ client.on("guildBanRemove",async ban=>{
   sendModerationLogOnce(ban.guild,"memberUnban","ban-remove:"+ban.user.id,"Member unbanned",(actor?"Moderator: "+auditMention(actor)+" unbanned ":"Moderator unavailable; unbanned ")+auditMention(ban.user)+"\nMember: "+auditMention(ban.user)+"\nReason: "+(entry?.reason||"No reason provided."),0x42C99A,actor||null,auditAvatar(ban.user),[actor,ban.user]);
 });
 client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
-  const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
-  if(entry.action===AuditLogEvent.ChannelCreate){
-    sendAuditLog(guild,"channelCreate","Channel created","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
+  const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id||entry.targetId,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
+  if(entry.action===AuditLogEvent.RoleCreate){
+    const roleId=String(targetId||"");
+    const roleLabel=(roleId?"<@&"+roleId+"> ":"")+(target?.name?"**"+target.name+"**":"**Role**");
+    sendAuditLog(guild,"roleCreate","Role created","Role: "+roleLabel+"\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.RoleDelete){
+    const roleId=String(targetId||"");
+    const roleLabel=(roleId?"<@&"+roleId+"> ":"")+(target?.name?"**"+target.name+"**":"**Deleted role**");
+    sendAuditLog(guild,"roleDelete","Role deleted","Role: "+roleLabel+"\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.RoleUpdate){
+    const roleId=String(targetId||"");
+    const roleLabel=(roleId?"<@&"+roleId+"> ":"")+(target?.name?"**"+target.name+"**":"**Role**");
+    const changes=(entry.changes||[]).map(change=>({name:"Name",color:"Colour",hoist:"Displayed separately",mentionable:"Mentionable",permissions:"Permissions",icon:"Role icon"}[change.key]||change.key+" changed"));
+    sendAuditLog(guild,"roleUpdate","Role updated","Role: "+roleLabel+"\n"+(changes.join("\n")||"Role settings changed")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.ChannelCreate){
+    sendAuditLog(guild,"channelCreate","Channel created","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.ChannelDelete){
-    sendAuditLog(guild,"channelDelete","Channel deleted","Channel: "+(target?.name?"**"+target.name+"**":targetId?"<#"+targetId+">":"Unknown")+"\\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
+    sendAuditLog(guild,"channelDelete","Channel deleted","Channel: "+(target?.name?"**"+target.name+"**":targetId?"<#"+targetId+">":"Unknown")+"\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.ChannelUpdate){
-    const changes=(entry.changes||[]).map(change=>({name:"Name",type:"Type",topic:"Topic",position:"Position",parent_id:"Category",nsfw:"Age restriction",rate_limit_per_user:"Slowmode",bitrate:"Bitrate",user_limit:"User limit"}[change.key]||change.key+" changed"));
-    sendAuditLog(guild,"channelUpdate","Channel updated","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\n"+(changes.join("\\n")||"Channel settings changed")+"\\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
+    const channelChanges=(entry.changes||[]).map(change=>({name:"Name",type:"Type",topic:"Topic",position:"Position",parent_id:"Category",nsfw:"Age restriction",rate_limit_per_user:"Slowmode",bitrate:"Bitrate",user_limit:"User limit"}[change.key]||change.key+" changed"));
+    sendAuditLog(guild,"channelUpdate","Channel updated","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\n"+(channelChanges.join("\n")||"Channel settings changed")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.MemberKick)sendModerationLogOnce(guild,"memberKick","kick:"+targetId,"Member kicked","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberBanAdd)sendModerationLogOnce(guild,"memberBan","ban-add:"+targetId,"Member banned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberBanRemove)sendModerationLogOnce(guild,"memberUnban","ban-remove:"+targetId,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0x42C99A,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
