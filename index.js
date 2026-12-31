@@ -815,7 +815,7 @@ client.on("messageDelete",async message=>{
   }
   const deletedBy=deleter?"Deleted by: "+auditMention(deleter):"Deleted by: Moderator not identified (no matching audit-log entry)";
   const channelId=message.channelId||resolved.channelId;
-  const description=deletedBy+"\\nAuthor: "+auditMention(user)+"\\nChannel: <#"+channelId+">\\nContent: "+(content||"Message content unavailable");
+  const description=deletedBy+"\nAuthor: "+auditMention(user)+"\nChannel: <#"+channelId+">\nContent: "+(content||"Message content unavailable");
   sendAuditLog(guild,"messageDelete","Message deleted",description,0xF17B86,deleter,auditAvatar(user),[deleter,user]);
 });
 client.on("messageUpdate",async(oldMessage,newMessage)=>{
