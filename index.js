@@ -432,7 +432,7 @@ function leaderboardTotalXp(data={}){
  return Math.max(0,Number(data.totalXp)||legacyTotal);
 }
 async function makeLeaderboardImage(guild,settings){
- const W=1600,H=1220,canvas=createCanvas(W,H),ctx=canvas.getContext("2d"),cfg=settings.leaderboard||{};
+ const W=1600,H=1420,canvas=createCanvas(W,H),ctx=canvas.getContext("2d"),cfg=settings.leaderboard||{};
  let drawn=false;
  if(cfg.backgroundEnabled!==false&&typeof cfg.backgroundImage==="string"&&/^https:\/\//i.test(cfg.backgroundImage)){
   try{const u=new URL(cfg.backgroundImage);if(!["localhost","127.0.0.1","0.0.0.0"].includes(u.hostname)){const response=await fetch(u.href,{signal:AbortSignal.timeout(10000)});const type=String(response.headers.get("content-type")||"").toLowerCase();if(response.ok&&type.startsWith("image/")){const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<=8*1024*1024){const bg=await loadImage(bytes);const scale=Math.max(W/bg.width,H/bg.height);ctx.drawImage(bg,(W-bg.width*scale)/2,(H-bg.height*scale)/2,bg.width*scale,bg.height*scale);drawn=true;}}}}catch(e){console.warn("Leaderboard background unavailable:",e.message);}
@@ -452,7 +452,7 @@ async function makeLeaderboardImage(guild,settings){
   const e=podium[i];if(!e)continue;const x=podiumX[i],y=podiumY[i],h=podiumH[i],rank=i===0?2:i===1?1:3;
   ctx.fillStyle="rgba(16,25,50,.9)";ctx.beginPath();ctx.roundRect(x-165,y,330,h,24);ctx.fill();ctx.strokeStyle=podiumColors[i];ctx.lineWidth=5;ctx.stroke();
   ctx.fillStyle=podiumColors[i];ctx.font="900 34px Arial";ctx.textAlign="center";ctx.fillText("#"+rank,x,y+48);
-  try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:256}));ctx.save();ctx.beginPath();ctx.arc(x,y+125,66,0,Math.PI*2);ctx.clip();ctx.drawImage(av,x-66,y+59,132,132);ctx.restore();}catch{}
+  try{const avatarUrl=e.member.displayAvatarURL({extension:"png",size:256})||e.member.user.displayAvatarURL({extension:"png",size:256});const av=await loadImage(avatarUrl);ctx.save();ctx.beginPath();ctx.arc(x,y+125,66,0,Math.PI*2);ctx.clip();ctx.drawImage(av,x-66,y+59,132,132);ctx.restore();}catch{ctx.save();ctx.fillStyle="#33456f";ctx.beginPath();ctx.arc(x,y+125,66,0,Math.PI*2);ctx.fill();ctx.fillStyle="#fff";ctx.font="bold 42px Arial";ctx.textAlign="center";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,1).toUpperCase(),x,y+140);ctx.restore();}
   ctx.fillStyle="#fff";ctx.font="bold 26px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,18),x,y+225);
   ctx.font="bold 22px Arial";ctx.fillStyle="#cbd5ff";ctx.fillText("LEVEL "+e.level,x,y+263);
   ctx.fillStyle="#fff";ctx.fillText(e.totalXp.toLocaleString()+" TOTAL EXP",x,y+300);
@@ -465,7 +465,7 @@ async function makeLeaderboardImage(guild,settings){
   const e=top[i],y=700+(i-3)*92;
   ctx.fillStyle="rgba(12,20,42,.9)";ctx.beginPath();ctx.roundRect(150,y,1300,76,16);ctx.fill();
   ctx.fillStyle="#9fb2ff";ctx.font="bold 30px Arial";ctx.fillText("#"+(i+1),180,y+48);
-  try{const av=await loadImage(e.member.displayAvatarURL({extension:"png",size:96}));ctx.save();ctx.beginPath();ctx.arc(270,y+38,27,0,Math.PI*2);ctx.clip();ctx.drawImage(av,243,y+11,54,54);ctx.restore();}catch{}
+  try{const avatarUrl=e.member.displayAvatarURL({extension:"png",size:128})||e.member.user.displayAvatarURL({extension:"png",size:128});const av=await loadImage(avatarUrl);ctx.save();ctx.beginPath();ctx.arc(270,y+38,27,0,Math.PI*2);ctx.clip();ctx.drawImage(av,243,y+11,54,54);ctx.restore();}catch{ctx.save();ctx.fillStyle="#33456f";ctx.beginPath();ctx.arc(270,y+38,27,0,Math.PI*2);ctx.fill();ctx.fillStyle="#fff";ctx.font="bold 18px Arial";ctx.textAlign="center";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,1).toUpperCase(),270,y+44);ctx.restore();}
   ctx.fillStyle="#fff";ctx.font="bold 25px Arial";ctx.fillText(String(e.member.displayName||e.member.user.username).slice(0,28),320,y+34);
   ctx.font="20px Arial";ctx.fillStyle="#aebbe0";ctx.fillText("LEVEL "+e.level,320,y+60);
   ctx.textAlign="right";ctx.fillStyle="#fff";ctx.font="bold 24px Arial";ctx.fillText(e.totalXp.toLocaleString()+" TOTAL EXP",1405,y+45);ctx.textAlign="left";
