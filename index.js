@@ -621,6 +621,17 @@ client.on("guildMemberUpdate", async (oldMember,newMember) => {
 
 client.on("guildMemberRemove", async member => {
   try {
+    // Kick audit entries can arrive just before or after the member-remove
+    // gateway event. Resolve here as a fallback so Kick logs do not disappear.
+    const kickEntry = await findAuditEntry(member.guild, AuditLogEvent.MemberKick, member.id);
+    if (kickEntry?.executor) {
+      const actor = kickEntry.executor;
+      const target = member.user || { id: member.id };
+      sendModerationLogOnce(member.guild, "memberKick", "kick:" + member.id, "Member kicked",
+        "Moderator: " + auditMention(actor) + "\\nMember: " + auditMention(target) + "\\nReason: " + (kickEntry.reason || "No reason provided."),
+        0xF17B86, actor, auditAvatar(target), [actor, target]);
+      return;
+    }
     const settings = getSettings(member.guild.id);
     if (!settings.goodbyeEnabled || !settings.goodbyeChannelId) return;
     const channel = member.guild.channels.cache.get(String(settings.goodbyeChannelId)) || await member.guild.channels.fetch(settings.goodbyeChannelId).catch(() => null);
@@ -752,7 +763,7 @@ client.on("guildBanRemove",async ban=>{
 });
 client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
   const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
-  if(entry.action===AuditLogEvent.MemberKick)sendModerationLogOnce(guild,"memberKick",entry.id,"Member kicked","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
+  if(entry.action===AuditLogEvent.MemberKick)sendModerationLogOnce(guild,"memberKick","kick:"+targetId,"Member kicked","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberBanAdd)sendModerationLogOnce(guild,"memberBan","ban-add:"+targetId,"Member banned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberBanRemove)sendModerationLogOnce(guild,"memberUnban","ban-remove:"+targetId,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0x42C99A,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberUpdate&&entry.changes?.some(c=>c.key==="communication_disabled_until"))sendAuditLog(guild,"memberTimeout","Member timeout updated","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF0B44C,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
