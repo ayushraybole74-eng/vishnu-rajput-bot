@@ -714,11 +714,11 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
 });
 client.on("guildBanAdd",async ban=>{
   const actor=await findAuditActor(ban.guild,AuditLogEvent.MemberBanAdd,ban.user.id);
-  sendModerationLogOnce(ban.guild,"memberBan","ban-add:"+ban.user.id,"Member banned","Moderator: "+auditMention(actor)+"\nMember: "+auditMention(ban.user)+"\nReason: Ban event received.",0xF17B86,actor||ban.user,auditAvatar(ban.user),[actor,ban.user]);
+  sendModerationLogOnce(ban.guild,"memberBan","ban-add:"+ban.user.id,"Member banned","Moderator: "+auditMention(actor)+"\nMember: "+auditMention(ban.user)+"\nReason: Ban event received.",0xF17B86,actor||null,auditAvatar(ban.user),[actor,ban.user]);
 });
 client.on("guildBanRemove",async ban=>{
   const actor=await findAuditActor(ban.guild,AuditLogEvent.MemberBanRemove,ban.user.id);
-  sendModerationLogOnce(ban.guild,"memberUnban","ban-remove:"+ban.user.id,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+auditMention(ban.user),0x42C99A,actor||ban.user,auditAvatar(ban.user),[actor,ban.user]);
+  sendModerationLogOnce(ban.guild,"memberUnban","ban-remove:"+ban.user.id,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+auditMention(ban.user),0x42C99A,actor||null,auditAvatar(ban.user),[actor,ban.user]);
 });
 client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
   const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
