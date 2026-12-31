@@ -682,11 +682,20 @@ client.on("channelCreate",async channel=>{if(!channel.guild)return;const actor=a
 client.on("channelDelete",async channel=>{if(!channel.guild)return;const actor=await findAuditActor(channel.guild,AuditLogEvent.ChannelDelete,channel.id);sendAuditLog(channel.guild,"channelDelete","Channel deleted","Channel: **"+channel.name+"**\nType: "+channel.type+"\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor));});
 client.on("channelUpdate",async(oldChannel,newChannel)=>{if(!newChannel.guild)return;const changes=[];if(oldChannel.name!==newChannel.name)changes.push("Name: "+oldChannel.name+" → "+newChannel.name);if(oldChannel.parentId!==newChannel.parentId)changes.push("Category changed");if(oldChannel.topic!==newChannel.topic)changes.push("Topic updated");if(oldChannel.nsfw!==newChannel.nsfw)changes.push("Age restriction changed");if(oldChannel.rateLimitPerUser!==newChannel.rateLimitPerUser)changes.push("Slowmode changed");if(changes.length){const actor=await findAuditActor(newChannel.guild,AuditLogEvent.ChannelUpdate,newChannel.id);sendAuditLog(newChannel.guild,"channelUpdate","Channel updated","Channel: <#"+newChannel.id+">\n"+changes.join("\n")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor));}});
 async function findVoiceAction(guild,targetId,key,newValue){
-  try{
-    const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberUpdate,limit:10});
-    const entry=logs.entries.find(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<12000&&e.changes?.some(c=>c.key===key&&(newValue===undefined||c.new===newValue)));
-    return entry||null;
-  }catch(error){console.warn("Voice audit lookup failed:",error.message);return null;}
+  // Discord can publish the voice-state gateway event before its audit-log
+  // entry is readable. Retry briefly and select the newest matching entry.
+  for(let attempt=0;attempt<7;attempt++){
+    try{
+      const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberUpdate,limit:12});
+      const entry=logs.entries
+        .filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<20000&&e.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue)))
+        .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
+      if(entry)return entry;
+    }catch(error){console.warn("Voice audit lookup failed:",error.message);return null;}
+    if(attempt<6)await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  console.warn("Voice audit actor unavailable:",{guildId:guild.id,targetId,key});
+  return null;
 }
 client.on("voiceStateUpdate",async(oldState,newState)=>{
   const guild=newState.guild||oldState.guild,member=newState.member||oldState.member;
@@ -699,16 +708,27 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
     sendAuditLog(guild,"voiceLeave","Left voice channel",(actor?"Disconnected by: "+auditMention(actor)+"\n":"")+ "Member: "+auditMention(user)+"\nVoice channel: <#"+oldId+">",0xF17B86,actor||user,auditAvatar(user),[actor,user]);
   }else if(oldId&&newId&&oldId!==newId){
     let actor=null,entry=null;
-    try{entry=(await guild.fetchAuditLogs({type:AuditLogEvent.MemberMove,limit:8})).entries.find(e=>String(e.target?.id||"")===member.id&&Date.now()-e.createdTimestamp<12000&&String(e.extra?.channel?.id||"")===String(newId));actor=entry?.executor||null;}catch(error){console.warn("Voice move audit lookup failed:",error.message);}
-    sendAuditLog(guild,"voiceMove","Moved voice channel",(actor?"Moved by: "+auditMention(actor)+"\n":"Moved by: "+auditMention(user)+" (self-move)\n")+"Member: "+auditMention(user)+"\nFrom: <#"+oldId+">\nTo: <#"+newId+">",0x5865F2,actor||user,auditAvatar(user),[actor,user]);
+    for(let attempt=0;attempt<7&&!entry;attempt++){
+      try{
+        const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberMove,limit:12});
+        entry=logs.entries
+          .filter(e=>String(e.target?.id||"")===member.id&&Date.now()-e.createdTimestamp<20000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(newId)))
+          .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0]||null;
+        actor=entry?.executor||null;
+      }catch(error){console.warn("Voice move audit lookup failed:",error.message);break;}
+      if(!entry&&attempt<6)await new Promise(resolve=>setTimeout(resolve,500));
+    }
+    if(!actor)console.warn("Voice move actor unavailable:",{guildId:guild.id,memberId:member.id,from:oldId,to:newId});
+    const movedBy=actor?"Moved by: "+auditMention(actor):"Moved by: Not available (audit-log entry not found)";
+    sendAuditLog(guild,"voiceMove","Moved voice channel",movedBy+"\nMember: "+auditMention(user)+"\nFrom: <#"+oldId+">\nTo: <#"+newId+">",0x5865F2,actor,auditAvatar(actor),[actor,user]);
   }
   if(oldState.serverMute!==newState.serverMute){
     const entry=await findVoiceAction(guild,member.id,"mute",newState.serverMute),actor=entry?.executor||null;
-    sendAuditLog(guild,"voiceMute",newState.serverMute?"Server muted":"Server unmuted",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor||user,auditAvatar(user),[actor,user]);
+    sendAuditLog(guild,"voiceMute",newState.serverMute?"Server muted":"Server unmuted",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(actor),[actor,user]);
   }
   if(oldState.serverDeaf!==newState.serverDeaf){
     const entry=await findVoiceAction(guild,member.id,"deaf",newState.serverDeaf),actor=entry?.executor||null;
-    sendAuditLog(guild,"voiceDeafen",newState.serverDeaf?"Server deafened":"Server undeafened",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor||user,auditAvatar(user),[actor,user]);
+    sendAuditLog(guild,"voiceDeafen",newState.serverDeaf?"Server deafened":"Server undeafened",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(actor),[actor,user]);
   }
   if(oldState.selfMute!==newState.selfMute)sendAuditLog(guild,"voiceSelfMute",newState.selfMute?"Mic muted":"Mic unmuted","Member: "+auditMention(user)+" changed their own microphone mute.",0x5865F2,user,auditAvatar(user),[user]);
   if(oldState.selfDeaf!==newState.selfDeaf)sendAuditLog(guild,"voiceSelfDeafen",newState.selfDeaf?"Self deafened":"Self undeafened","Member: "+auditMention(user)+" changed their own self-deafen.",0x5865F2,user,auditAvatar(user),[user]);
@@ -730,7 +750,29 @@ client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
   else if(entry.action===AuditLogEvent.MemberBanRemove)sendModerationLogOnce(guild,"memberUnban","ban-remove:"+targetId,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0x42C99A,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberUpdate&&entry.changes?.some(c=>c.key==="communication_disabled_until"))sendAuditLog(guild,"memberTimeout","Member timeout updated","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF0B44C,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
 });
-client.on("messageDelete",async message=>{if(!message.guild)return;let resolved=message;if(message.partial)resolved=await message.fetch().catch(()=>message);const user=resolved.author||message.author||null;if(user?.bot)return;sendAuditLog(message.guild,"messageDelete","Message deleted","Author: "+auditMention(user)+"\nChannel: <#"+message.channelId+">\nContent: "+(resolved.content||"Message content unavailable"),0xF17B86,user,auditAvatar(user),[user]);});
+client.on("messageDelete",async message=>{
+  if(!message.guild)return;
+  let resolved=message;
+  if(message.partial)resolved=await message.fetch().catch(()=>message);
+  const user=resolved.author||message.author||null;
+  if(user?.bot)return;
+  // A single moderator deletion is recorded in the guild audit log. Own-message
+  // deletions may have no audit entry, so fall back to the message author.
+  let deleter=null;
+  for(let attempt=0;attempt<5&&!deleter;attempt++){
+    try{
+      const logs=await message.guild.fetchAuditLogs({type:AuditLogEvent.MessageDelete,limit:10});
+      const entry=logs.entries
+        .filter(e=>String(e.target?.id||"")===String(user?.id||"")&&Date.now()-e.createdTimestamp<15000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(message.channelId)))
+        .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
+      deleter=entry?.executor||null;
+    }catch(error){console.warn("Message-delete actor lookup failed:",error.message);break;}
+    if(!deleter&&attempt<4)await new Promise(resolve=>setTimeout(resolve,400));
+  }
+  const actor=deleter||user;
+  const deletedBy=deleter?"Deleted by: "+auditMention(deleter):"Deleted by: Message author (no moderator audit entry)";
+  sendAuditLog(message.guild,"messageDelete","Message deleted",deletedBy+"\nAuthor: "+auditMention(user)+"\nChannel: <#"+message.channelId+">\nContent: "+(resolved.content||"Message content unavailable"),0xF17B86,actor,auditAvatar(actor),[actor,user]);
+});
 client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot){const user=newMessage.author;sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+auditMention(user)+"\nChannel: <#"+newMessage.channelId+">\nBefore:\n"+(oldMessage.content||"Unavailable")+"\nAfter:\n"+(newMessage.content||"Unavailable"),0x5865F2,user,auditAvatar(user),[user]);}});
 client.on("messageDeleteBulk",(messages,channel)=>{if(channel.guild)sendAuditLog(channel.guild,"messageBulkDelete","Bulk messages deleted",messages.size+" messages were deleted in <#"+channel.id+">.");});
 client.on("channelPinsUpdate",async channel=>{if(!channel.guild)return;const actor=await findAuditActor(channel.guild,AuditLogEvent.MessagePin,channel.id);sendAuditLog(channel.guild,"messagePin","Message pins updated","Pins changed in <#"+channel.id+"> by "+auditMention(actor),0x5865F2,actor,auditAvatar(actor));});
