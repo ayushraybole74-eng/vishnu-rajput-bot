@@ -763,7 +763,13 @@ client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
     const roleLabel=(roleId?"<@&"+roleId+"> ":"")+(target?.name?"**"+target.name+"**":"**Role**");
     const changes=(entry.changes||[]).map(change=>({name:"Name",color:"Colour",hoist:"Displayed separately",mentionable:"Mentionable",permissions:"Permissions",icon:"Role icon"}[change.key]||change.key+" changed"));
     sendAuditLog(guild,"roleUpdate","Role updated","Role: "+roleLabel+"\n"+(changes.join("\n")||"Role settings changed")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
-    sendAuditLog(guild,"channelUpdate","Channel updated","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\n"+(changes.join("\\n")||"Channel settings changed")+"\\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.ChannelCreate){
+    sendAuditLog(guild,"channelCreate","Channel created","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.ChannelDelete){
+    sendAuditLog(guild,"channelDelete","Channel deleted","Channel: "+(target?.name?"**"+target.name+"**":targetId?"<#"+targetId+">":"Unknown")+"\\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.ChannelUpdate){
+    const channelChanges=(entry.changes||[]).map(change=>({name:"Name",type:"Type",topic:"Topic",position:"Position",parent_id:"Category",nsfw:"Age restriction",rate_limit_per_user:"Slowmode",bitrate:"Bitrate",user_limit:"User limit"}[change.key]||change.key+" changed"));
+    sendAuditLog(guild,"channelUpdate","Channel updated","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\n"+(channelChanges.join("\\n")||"Channel settings changed")+"\\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.MemberKick)sendModerationLogOnce(guild,"memberKick","kick:"+targetId,"Member kicked","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberBanAdd)sendModerationLogOnce(guild,"memberBan","ban-add:"+targetId,"Member banned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberBanRemove)sendModerationLogOnce(guild,"memberUnban","ban-remove:"+targetId,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0x42C99A,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
