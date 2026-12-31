@@ -816,7 +816,24 @@ client.on("messageDelete",async message=>{
   const description=deletedBy+"\\nAuthor: "+auditMention(user)+"\\nChannel: <#"+message.channelId+">\\nContent: "+(content||"Message content unavailable");
   sendAuditLog(message.guild,"messageDelete","Message deleted",description,0xF17B86,deleter||user,auditAvatar(deleter||user),[deleter,user]);
 });
-client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot){const user=newMessage.author;sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+auditMention(user)+"\nChannel: <#"+newMessage.channelId+">\nBefore:\n"+(oldMessage.content||"Unavailable")+"\nAfter:\n"+(newMessage.content||"Unavailable"),0x5865F2,user,auditAvatar(user),[user]);}});
+client.on("messageUpdate",async(oldMessage,newMessage)=>{
+  try{
+    let message=newMessage;
+    if(message.partial)message=await message.fetch().catch(error=>{console.warn("Edited message fetch failed:",error.message);return newMessage;});
+    const guild=message.guild||message.channel?.guild||oldMessage.guild||oldMessage.channel?.guild;
+    if(!guild)return;
+    const user=message.author||newMessage.author||oldMessage.author;
+    if(!user||user.bot)return;
+    const beforeContent=oldMessage.partial?"Previous content unavailable (message was not cached)":String(oldMessage.content||"");
+    const afterContent=String(message.content??newMessage.content??"");
+    const beforeAttachments=oldMessage.attachments?.map(a=>a.id).sort().join(",")||"";
+    const afterAttachments=message.attachments?.map(a=>a.id).sort().join(",")||"";
+    if(beforeContent===afterContent&&beforeAttachments===afterAttachments)return;
+    const channelId=message.channelId||newMessage.channelId||oldMessage.channelId;
+    const description="Author: "+auditMention(user)+"\nChannel: <#"+channelId+">\nBefore:\n"+(beforeContent||"(empty message)")+"\nAfter:\n"+(afterContent||"(empty message)");
+    sendAuditLog(guild,"messageUpdate","Message edited",description.slice(0,3900),0x5865F2,user,auditAvatar(user),[user]);
+  }catch(error){console.warn("Message edit logging failed:",error.message);}
+});
 client.on("messageDeleteBulk",async(messages,channel)=>{
   if(!channel.guild)return;
   let actor=null,entry=null;
