@@ -675,12 +675,12 @@ client.on("guildMemberRemove",async member=>{
   // treating the departure as a voluntary leave.
   const kickEntry=await findAuditEntry(member.guild,AuditLogEvent.MemberKick,member.id);
   if(kickEntry){
-    sendModerationLogOnce(member.guild,"memberKick",kickEntry.id,"Member kicked","Moderator: "+auditMention(kickEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(kickEntry.reason||"No reason provided"),0xF17B86,kickEntry.executor,auditAvatar(kickEntry.executor),[kickEntry.executor,target]);
+    sendModerationLogOnce(member.guild,"memberKick",kickEntry.id,"Member kicked","Moderator: "+auditMention(kickEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(kickEntry.reason||"No reason provided"),0xF17B86,kickEntry.executor,auditAvatar(target),[kickEntry.executor,target]);
     return;
   }
   const banEntry=await findAuditEntry(member.guild,AuditLogEvent.MemberBanAdd,member.id);
   if(banEntry){
-    sendModerationLogOnce(member.guild,"memberBan","ban-add:"+member.id,"Member banned","Moderator: "+auditMention(banEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(banEntry.reason||"No reason provided"),0xF17B86,banEntry.executor,auditAvatar(banEntry.executor),[banEntry.executor,target]);
+    sendModerationLogOnce(member.guild,"memberBan","ban-add:"+member.id,"Member banned","Moderator: "+auditMention(banEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(banEntry.reason||"No reason provided"),0xF17B86,banEntry.executor,auditAvatar(target),[banEntry.executor,target]);
     return;
   }
   sendAuditLog(member.guild,"memberLeave","Member left",auditMention(target)+" left the server.",0xF17B86,target,auditAvatar(target),[target]);
