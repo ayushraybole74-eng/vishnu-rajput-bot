@@ -749,20 +749,20 @@ client.on("guildBanRemove",async ban=>{
   sendModerationLogOnce(ban.guild,"memberUnban","ban-remove:"+ban.user.id,"Member unbanned",(actor?"Moderator: "+auditMention(actor)+" unbanned ":"Moderator unavailable; unbanned ")+auditMention(ban.user)+"\nMember: "+auditMention(ban.user)+"\nReason: "+(entry?.reason||"No reason provided."),0x42C99A,actor||null,auditAvatar(ban.user),[actor,ban.user]);
 });
 client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
-  const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
+  const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id||entry.targetId,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
   if(entry.action===AuditLogEvent.RoleCreate){
-    sendAuditLog(guild,"roleCreate","Role created","Role: **"+(target?.name||"Deleted role")+"**\\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
+    const roleId=String(targetId||"");
+    const roleLabel=(roleId?"<@&"+roleId+"> ":"")+(target?.name?"**"+target.name+"**":"**Role**");
+    sendAuditLog(guild,"roleCreate","Role created","Role: "+roleLabel+"\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.RoleDelete){
-    sendAuditLog(guild,"roleDelete","Role deleted","Role: **"+(target?.name||"Role") +"**\\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
+    const roleId=String(targetId||"");
+    const roleLabel=(roleId?"<@&"+roleId+"> ":"")+(target?.name?"**"+target.name+"**":"**Deleted role**");
+    sendAuditLog(guild,"roleDelete","Role deleted","Role: "+roleLabel+"\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.RoleUpdate){
+    const roleId=String(targetId||"");
+    const roleLabel=(roleId?"<@&"+roleId+"> ":"")+(target?.name?"**"+target.name+"**":"**Role**");
     const changes=(entry.changes||[]).map(change=>({name:"Name",color:"Colour",hoist:"Displayed separately",mentionable:"Mentionable",permissions:"Permissions",icon:"Role icon"}[change.key]||change.key+" changed"));
-    sendAuditLog(guild,"roleUpdate","Role updated","Role: **"+(target?.name||"Role")+"**\\n"+(changes.join("\\n")||"Role settings changed")+"\\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
-  }else if(entry.action===AuditLogEvent.ChannelCreate){
-    sendAuditLog(guild,"channelCreate","Channel created","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
-  }else if(entry.action===AuditLogEvent.ChannelDelete){
-    sendAuditLog(guild,"channelDelete","Channel deleted","Channel: "+(target?.name?"**"+target.name+"**":targetId?"<#"+targetId+">":"Unknown")+"\\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
-  }else if(entry.action===AuditLogEvent.ChannelUpdate){
-    const changes=(entry.changes||[]).map(change=>({name:"Name",type:"Type",topic:"Topic",position:"Position",parent_id:"Category",nsfw:"Age restriction",rate_limit_per_user:"Slowmode",bitrate:"Bitrate",user_limit:"User limit"}[change.key]||change.key+" changed"));
+    sendAuditLog(guild,"roleUpdate","Role updated","Role: "+roleLabel+"\n"+(changes.join("\n")||"Role settings changed")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
     sendAuditLog(guild,"channelUpdate","Channel updated","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\n"+(changes.join("\\n")||"Channel settings changed")+"\\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.MemberKick)sendModerationLogOnce(guild,"memberKick","kick:"+targetId,"Member kicked","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberBanAdd)sendModerationLogOnce(guild,"memberBan","ban-add:"+targetId,"Member banned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF17B86,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
