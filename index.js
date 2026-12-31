@@ -703,8 +703,8 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
   const oldId=oldState.channelId,newId=newState.channelId,user=member.user;
   if(!oldId&&newId)sendAuditLog(guild,"voiceJoin","Joined voice channel",auditMention(user)+" joined <#"+newId+">.",0x42C99A,user,auditAvatar(user),[user]);
   else if(oldId&&!newId){
-    let actor=null;
-    try{actor=(await guild.fetchAuditLogs({type:AuditLogEvent.MemberDisconnect,limit:8})).entries.find(e=>String(e.target?.id||"")===member.id&&Date.now()-e.createdTimestamp<12000)?.executor||null;}catch(error){console.warn("Voice disconnect audit lookup failed:",error.message);}
+    const entry=await findAuditEntry(guild,AuditLogEvent.MemberDisconnect,member.id);
+    const actor=entry?.executor||null;
     sendAuditLog(guild,"voiceLeave","Left voice channel",(actor?"Disconnected by: "+auditMention(actor)+"\n":"Disconnected by: Not available (audit log)\n")+ "Member: "+auditMention(user)+"\nVoice channel: <#"+oldId+">",0xF17B86,actor,auditAvatar(user),[actor,user]);
   }else if(oldId&&newId&&oldId!==newId){
     let actor=null,entry=null;
@@ -774,7 +774,19 @@ client.on("messageDelete",async message=>{
   sendAuditLog(message.guild,"messageDelete","Message deleted",deletedBy+"\nAuthor: "+auditMention(user)+"\nChannel: <#"+message.channelId+">\nContent: "+(resolved.content||"Message content unavailable"),0xF17B86,actor,auditAvatar(actor),[actor,user]);
 });
 client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot){const user=newMessage.author;sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+auditMention(user)+"\nChannel: <#"+newMessage.channelId+">\nBefore:\n"+(oldMessage.content||"Unavailable")+"\nAfter:\n"+(newMessage.content||"Unavailable"),0x5865F2,user,auditAvatar(user),[user]);}});
-client.on("messageDeleteBulk",(messages,channel)=>{if(channel.guild)sendAuditLog(channel.guild,"messageBulkDelete","Bulk messages deleted",messages.size+" messages were deleted in <#"+channel.id+">.");});
+client.on("messageDeleteBulk",async(messages,channel)=>{
+  if(!channel.guild)return;
+  let actor=null,entry=null;
+  for(let attempt=0;attempt<5&&!entry;attempt++){
+    try{
+      const logs=await channel.guild.fetchAuditLogs({type:AuditLogEvent.MessageBulkDelete,limit:10});
+      entry=logs.entries.filter(e=>String(e.target?.id||"")===String(channel.id)&&Date.now()-e.createdTimestamp<15000).sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0]||null;
+      actor=entry?.executor||null;
+    }catch(error){console.warn("Bulk message-delete actor lookup failed:",error.message);break;}
+    if(!entry&&attempt<4)await new Promise(resolve=>setTimeout(resolve,400));
+  }
+  sendAuditLog(channel.guild,"messageBulkDelete","Bulk messages deleted",(actor?"Deleted by: "+auditMention(actor)+"\n":"Deleted by: Not available (audit log)\n")+messages.size+" messages were deleted in <#"+channel.id+">.",0xF17B86,actor,auditAvatar(actor),[actor]);
+});
 client.on("channelPinsUpdate",async channel=>{if(!channel.guild)return;const actor=await findAuditActor(channel.guild,AuditLogEvent.MessagePin,channel.id);sendAuditLog(channel.guild,"messagePin","Message pins updated","Pins changed in <#"+channel.id+"> by "+auditMention(actor),0x5865F2,actor,auditAvatar(actor));});
 
 const recentMessages = new Map();
