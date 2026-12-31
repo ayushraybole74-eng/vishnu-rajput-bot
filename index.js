@@ -799,7 +799,8 @@ client.on("messageDelete",async message=>{
     if(!deleter&&attempt<7)await new Promise(resolve=>setTimeout(resolve,400));
   }
   const deletedBy=deleter?"Deleted by: "+auditMention(deleter):"Deleted by: Moderator not identified (no matching audit-log entry)";
-  const description=deletedBy+"\\nAuthor: "+auditMention(user)+"\\nChannel: <#"+message.channelId+">\\nContent: "+(content||"Message content unavailable");
+  const authorText=user?auditMention(user):"Author unavailable (message was not cached)";
+  const description=deletedBy+"\nAuthor: "+authorText+"\nChannel: <#"+message.channelId+">\nContent: "+(content||"Message content unavailable (message was not cached)");
   sendAuditLog(message.guild,"messageDelete","Message deleted",description,0xF17B86,deleter||user,auditAvatar(deleter||user),[deleter,user]);
 });
 client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot){const user=newMessage.author;sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+auditMention(user)+"\nChannel: <#"+newMessage.channelId+">\nBefore:\n"+(oldMessage.content||"Unavailable")+"\nAfter:\n"+(newMessage.content||"Unavailable"),0x5865F2,user,auditAvatar(user),[user]);}});
