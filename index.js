@@ -830,7 +830,7 @@ client.on("messageUpdate",async(oldMessage,newMessage)=>{
     const afterAttachments=message.attachments?.map(a=>a.id).sort().join(",")||"";
     if(beforeContent===afterContent&&beforeAttachments===afterAttachments)return;
     const channelId=message.channelId||newMessage.channelId||oldMessage.channelId;
-    const description="Author: "+auditMention(user)+"\\nChannel: <#"+channelId+">\\nBefore:\\n"+(beforeContent||"(empty message)")+"\\nAfter:\\n"+(afterContent||"(empty message)");
+    const description="Author: "+auditMention(user)+"\nChannel: <#"+channelId+">\nBefore:\n"+(beforeContent||"(empty message)")+"\nAfter:\n"+(afterContent||"(empty message)");
     sendAuditLog(guild,"messageUpdate","Message edited",description.slice(0,3900),0x5865F2,user,auditAvatar(user),[user]);
   }catch(error){console.warn("Message edit logging failed:",error.message);}
 });
