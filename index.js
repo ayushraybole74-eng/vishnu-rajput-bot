@@ -685,17 +685,18 @@ client.on("guildMemberRemove",async member=>{
 });
 client.on("guildMemberUpdate",async(oldMember,newMember)=>{const actor=await findAuditActor(newMember.guild,AuditLogEvent.MemberUpdate,newMember.id);if(oldMember.nickname!==newMember.nickname)sendAuditLog(newMember.guild,"memberNickname","Nickname changed","Member: "+auditMention(newMember.user)+"\nBefore: "+(oldMember.nickname||"None")+"\nAfter: "+(newMember.nickname||"None")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);if(oldMember.avatar!==newMember.avatar)sendAuditLog(newMember.guild,"memberAvatar","Member avatar updated","Member: "+auditMention(newMember.user)+" updated their server avatar.\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);if(oldMember.pending!==newMember.pending)sendAuditLog(newMember.guild,"memberUpdate","Member screening updated","Member: "+auditMention(newMember.user)+" "+(newMember.pending?"entered":"completed")+" membership screening.",0x5865F2,actor,auditAvatar(newMember.user),[newMember.user]);const added=newMember.roles.cache.filter(role=>!oldMember.roles.cache.has(role.id)),removed=oldMember.roles.cache.filter(role=>!newMember.roles.cache.has(role.id));if(added.size||removed.size)sendAuditLog(newMember.guild,"memberRoleUpdate","Member roles updated","Member: "+auditMention(newMember.user)+"\nAdded: "+(added.map(role=>role.name).join(", ")||"None")+"\nRemoved: "+(removed.map(role=>role.name).join(", ")||"None")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(newMember.user),[actor,newMember.user]);if(!oldMember.premiumSince&&newMember.premiumSince)sendAuditLog(newMember.guild,"memberBoost","Server boosted","Member: "+auditMention(newMember.user)+" started boosting the server.",0xF47FFF,newMember.user,auditAvatar(newMember.user),[newMember.user]);if(oldMember.premiumSince&&!newMember.premiumSince)sendAuditLog(newMember.guild,"memberUnboost","Boost ended","Member: "+auditMention(newMember.user)+" stopped boosting the server.",0xF17B86,newMember.user,auditAvatar(newMember.user),[newMember.user]);});
 async function findVoiceAction(guild,targetId,key,newValue){
-  // Discord can publish the voice-state gateway event before its audit-log
-  // entry is readable. Retry briefly and select the newest matching entry.
-  for(let attempt=0;attempt<7;attempt++){
+  // Voice-state gateway updates can arrive before Discord exposes the
+  // corresponding member-update audit entry. Retry longer and compare
+  // boolean values defensively across discord.js/API representations.
+  for(let attempt=0;attempt<15;attempt++){
     try{
-      const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberUpdate,limit:12});
+      const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberUpdate,limit:25});
       const entry=logs.entries
-        .filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<20000&&e.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue)))
+        .filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<30000&&e.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue||String(change.new)===String(newValue))))
         .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
-      if(entry)return entry;
-    }catch(error){console.warn("Voice audit lookup failed:",error.message);return null;}
-    if(attempt<6)await new Promise(resolve=>setTimeout(resolve,500));
+      if(entry?.executor)return entry;
+    }catch(error){console.warn("Voice audit lookup failed:",error.message);}
+    if(attempt<14)await new Promise(resolve=>setTimeout(resolve,500));
   }
   console.warn("Voice audit actor unavailable:",{guildId:guild.id,targetId,key});
   return null;
@@ -711,27 +712,29 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
     sendAuditLog(guild,"voiceLeave","Left voice channel",(actor?"Disconnected by: "+auditMention(actor)+"\n":"Disconnected by: Not available (audit log)\n")+ "Member: "+auditMention(user)+"\nVoice channel: <#"+oldId+">",0xF17B86,actor,auditAvatar(user),[actor,user]);
   }else if(oldId&&newId&&oldId!==newId){
     let actor=null,entry=null;
-    for(let attempt=0;attempt<7&&!entry;attempt++){
+    // Match the moved member first. Some Discord audit-log payloads omit
+    // extra.channel, so only reject a destination when it is explicitly present
+    // and conflicts with the observed destination.
+    for(let attempt=0;attempt<15&&!entry;attempt++){
       try{
-        const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberMove,limit:12});
+        const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberMove,limit:25});
         entry=logs.entries
-          .filter(e=>String(e.target?.id||"")===member.id&&Date.now()-e.createdTimestamp<20000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(newId)))
+          .filter(e=>String(e.target?.id||"")===String(member.id)&&Date.now()-e.createdTimestamp<30000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(newId)))
           .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0]||null;
         actor=entry?.executor||null;
-      }catch(error){console.warn("Voice move audit lookup failed:",error.message);break;}
-      if(!entry&&attempt<6)await new Promise(resolve=>setTimeout(resolve,500));
+      }catch(error){console.warn("Voice move audit lookup failed:",error.message);}
+      if(!actor&&attempt<14)await new Promise(resolve=>setTimeout(resolve,500));
     }
-    if(!actor)console.warn("Voice move actor unavailable:",{guildId:guild.id,memberId:member.id,from:oldId,to:newId});
     const movedBy=actor?"Moved by: "+auditMention(actor):"Moved by: Not available (audit-log entry not found)";
     sendAuditLog(guild,"voiceMove","Moved voice channel",movedBy+"\nMember: "+auditMention(user)+"\nFrom: <#"+oldId+">\nTo: <#"+newId+">",0x5865F2,actor,auditAvatar(user),[actor,user]);
   }
   if(oldState.serverMute!==newState.serverMute){
     const entry=await findVoiceAction(guild,member.id,"mute",newState.serverMute),actor=entry?.executor||null;
-    sendAuditLog(guild,"voiceMute",newState.serverMute?"Server muted":"Server unmuted",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+" "+(newState.serverMute?"muted ":"unmuted ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
+    sendAuditLog(guild,"voiceMute",newState.serverMute?"Server muted":"Server unmuted",(actor?"Moderator: "+auditMention(actor):"Moderator unavailable (Discord audit entry not found)")+" "+(newState.serverMute?"muted ":"unmuted ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
   }
   if(oldState.serverDeaf!==newState.serverDeaf){
     const entry=await findVoiceAction(guild,member.id,"deaf",newState.serverDeaf),actor=entry?.executor||null;
-    sendAuditLog(guild,"voiceDeafen",newState.serverDeaf?"Server deafened":"Server undeafened",(actor?"Moderator: "+auditMention(actor):"Moderator: Not available")+" "+(newState.serverDeaf?"deafened ":"undeafened ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
+    sendAuditLog(guild,"voiceDeafen",newState.serverDeaf?"Server deafened":"Server undeafened",(actor?"Moderator: "+auditMention(actor):"Moderator unavailable (Discord audit entry not found)")+" "+(newState.serverDeaf?"deafened ":"undeafened ")+auditMention(user)+"\nAffected member: "+auditMention(user)+"\nVoice channel: "+(newId?"<#"+newId+">":"<unknown>"),0xF0B44C,actor,auditAvatar(user),[actor,user]);
   }
   if(oldState.selfMute!==newState.selfMute)sendAuditLog(guild,"voiceSelfMute",newState.selfMute?"Mic muted":"Mic unmuted","Member: "+auditMention(user)+" changed their own microphone mute.",0x5865F2,user,auditAvatar(user),[user]);
   if(oldState.selfDeaf!==newState.selfDeaf)sendAuditLog(guild,"voiceSelfDeafen",newState.selfDeaf?"Self deafened":"Self undeafened","Member: "+auditMention(user)+" changed their own self-deafen.",0x5865F2,user,auditAvatar(user),[user]);
