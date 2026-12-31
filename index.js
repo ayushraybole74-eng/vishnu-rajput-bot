@@ -621,17 +621,6 @@ client.on("guildMemberUpdate", async (oldMember,newMember) => {
 
 client.on("guildMemberRemove", async member => {
   try {
-    // Kick audit entries can arrive just before or after the member-remove
-    // gateway event. Resolve here as a fallback so Kick logs do not disappear.
-    const kickEntry = await findAuditEntry(member.guild, AuditLogEvent.MemberKick, member.id);
-    if (kickEntry?.executor) {
-      const actor = kickEntry.executor;
-      const target = member.user || { id: member.id };
-      sendModerationLogOnce(member.guild, "memberKick", "kick:" + member.id, "Member kicked",
-        "Moderator: " + auditMention(actor) + "\\nMember: " + auditMention(target) + "\\nReason: " + (kickEntry.reason || "No reason provided."),
-        0xF17B86, actor, auditAvatar(target), [actor, target]);
-      return;
-    }
     const settings = getSettings(member.guild.id);
     if (!settings.goodbyeEnabled || !settings.goodbyeChannelId) return;
     const channel = member.guild.channels.cache.get(String(settings.goodbyeChannelId)) || await member.guild.channels.fetch(settings.goodbyeChannelId).catch(() => null);
@@ -686,7 +675,7 @@ client.on("guildMemberRemove",async member=>{
   // treating the departure as a voluntary leave.
   const kickEntry=await findAuditEntry(member.guild,AuditLogEvent.MemberKick,member.id);
   if(kickEntry){
-    sendModerationLogOnce(member.guild,"memberKick",kickEntry.id,"Member kicked","Moderator: "+auditMention(kickEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(kickEntry.reason||"No reason provided"),0xF17B86,kickEntry.executor,auditAvatar(target),[kickEntry.executor,target]);
+    sendModerationLogOnce(member.guild,"memberKick","kick:"+member.id,"Member kicked","Moderator: "+auditMention(kickEntry.executor)+"\nMember: "+auditMention(target)+"\nReason: "+(kickEntry.reason||"No reason provided"),0xF17B86,kickEntry.executor,auditAvatar(target),[kickEntry.executor,target]);
     return;
   }
   const banEntry=await findAuditEntry(member.guild,AuditLogEvent.MemberBanAdd,member.id);
