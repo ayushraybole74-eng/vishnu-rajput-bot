@@ -664,9 +664,7 @@ function sendModerationLogOnce(guild,eventKey,auditId,title,description,color,ac
 }
 async function findAuditEntry(guild,type,targetId,matchKeys=[]){for(let attempt=0;attempt<8;attempt++){try{const logs=await guild.fetchAuditLogs({type,limit:15});const entry=logs.entries.filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<30000&&(!matchKeys.length||e.changes?.some(c=>matchKeys.includes(c.key)))).sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];if(entry)return entry;}catch(error){console.warn("Could not read audit actor:",{type,targetId,message:error.message});return null;}if(attempt<7)await new Promise(resolve=>setTimeout(resolve,400));}console.warn("Audit actor unavailable:",{guildId:guild.id,type,targetId});return null;}
 async function findAuditActor(guild,type,targetId,matchKeys=[]){return (await findAuditEntry(guild,type,targetId,matchKeys))?.executor||null;}
-client.on("roleCreate",async role=>{const actor=await findAuditActor(role.guild,AuditLogEvent.RoleCreate,role.id);sendAuditLog(role.guild,"roleCreate","Role created","Role: **"+role.name+"**\nCreated by: "+auditMention(actor),0x42C99A,actor,null,[actor]);});
-client.on("roleDelete",async role=>{const actor=await findAuditActor(role.guild,AuditLogEvent.RoleDelete,role.id);sendAuditLog(role.guild,"roleDelete","Role deleted","Role: **"+role.name+"**\nDeleted by: "+auditMention(actor),0xF17B86,actor,null,[actor]);});
-client.on("roleUpdate",async(oldRole,newRole)=>{const actor=await findAuditActor(newRole.guild,AuditLogEvent.RoleUpdate,newRole.id);const changes=[];for(const [key,label] of [["name","Name"],["hexColor","Colour"],["hoist","Displayed separately"],["mentionable","Mentionable"],["permissions","Permissions"],["icon","Role icon"]])if(oldRole[key]!==newRole[key])changes.push(label+" changed");sendAuditLog(newRole.guild,"roleUpdate","Role updated","Role: **"+newRole.name+"**\n"+(changes.join("\n")||"Role settings changed")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,null,[actor]);});
+// Role audit events are logged from guildAuditLogEntryCreate below so the executor comes directly from the event.
 client.on("guildUpdate",async(oldGuild,newGuild)=>{const changes=[];for(const [key,label] of [["name","Server name"],["description","Description"],["verificationLevel","Verification level"],["explicitContentFilter","Content filter"],["preferredLocale","Preferred locale"],["icon","Server icon"],["banner","Banner"]])if(oldGuild[key]!==newGuild[key])changes.push(label+" changed");if(changes.length){const actor=await findAuditActor(newGuild,AuditLogEvent.GuildUpdate,newGuild.id);sendAuditLog(newGuild,"serverUpdate","Server updated",changes.join("\n")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,newGuild.iconURL?.({size:128})||auditAvatar(actor));}});
 client.on("guildMemberAdd",member=>sendAuditLog(member.guild,"memberJoin","Member joined",auditMention(member.user)+" joined the server.",0x42C99A,member.user,auditAvatar(member.user),[member.user]));
 client.on("guildMemberRemove",async member=>{
@@ -749,7 +747,14 @@ client.on("guildBanRemove",async ban=>{
 });
 client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
   const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
-  if(entry.action===AuditLogEvent.ChannelCreate){
+  if(entry.action===AuditLogEvent.RoleCreate){
+    sendAuditLog(guild,"roleCreate","Role created","Role: **"+(target?.name||"Deleted role")+"**\\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.RoleDelete){
+    sendAuditLog(guild,"roleDelete","Role deleted","Role: **"+(target?.name||"Role") +"**\\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.RoleUpdate){
+    const changes=(entry.changes||[]).map(change=>({name:"Name",color:"Colour",hoist:"Displayed separately",mentionable:"Mentionable",permissions:"Permissions",icon:"Role icon"}[change.key]||change.key+" changed"));
+    sendAuditLog(guild,"roleUpdate","Role updated","Role: **"+(target?.name||"Role")+"**\\n"+(changes.join("\\n")||"Role settings changed")+"\\nChanged by: "+auditMention(actor),0x5865F2,actor,auditAvatar(actor),[actor]);
+  }else if(entry.action===AuditLogEvent.ChannelCreate){
     sendAuditLog(guild,"channelCreate","Channel created","Channel: "+(targetId?"<#"+targetId+">":"Unknown")+"\\nCreated by: "+auditMention(actor),0x42C99A,actor,auditAvatar(actor),[actor]);
   }else if(entry.action===AuditLogEvent.ChannelDelete){
     sendAuditLog(guild,"channelDelete","Channel deleted","Channel: "+(target?.name?"**"+target.name+"**":targetId?"<#"+targetId+">":"Unknown")+"\\nDeleted by: "+auditMention(actor),0xF17B86,actor,auditAvatar(actor),[actor]);
