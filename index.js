@@ -757,28 +757,46 @@ client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
   else if(entry.action===AuditLogEvent.MemberBanRemove)sendModerationLogOnce(guild,"memberUnban","ban-remove:"+targetId,"Member unbanned","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0x42C99A,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
   else if(entry.action===AuditLogEvent.MemberUpdate&&entry.changes?.some(c=>c.key==="communication_disabled_until"))sendAuditLog(guild,"memberTimeout","Member timeout updated","Moderator: "+auditMention(actor)+"\nMember: "+targetText+"\nReason: "+reason,0xF0B44C,actor,auditAvatar(targetMember?.user||actor),[actor,targetMember?.user||{id:targetId}]);
 });
+// Keep a short in-memory snapshot of messages while the bot is online. Discord
+// cannot fetch a deleted partial message, so the delete event must use this cache.
+const deletedMessageSnapshots = new Map();
+const MAX_DELETED_MESSAGE_SNAPSHOTS = 10000;
+client.on("messageCreate", message => {
+  if (!message.guild || message.author?.bot) return;
+  deletedMessageSnapshots.set(message.id, {
+    content: String(message.content || ""),
+    author: message.author || null,
+    channelId: message.channelId,
+    guildId: message.guild.id,
+    createdTimestamp: message.createdTimestamp
+  });
+  while (deletedMessageSnapshots.size > MAX_DELETED_MESSAGE_SNAPSHOTS) {
+    deletedMessageSnapshots.delete(deletedMessageSnapshots.keys().next().value);
+  }
+});
 client.on("messageDelete",async message=>{
   if(!message.guild)return;
+  const snapshot=deletedMessageSnapshots.get(message.id)||null;
+  deletedMessageSnapshots.delete(message.id);
   let resolved=message;
-  if(message.partial)resolved=await message.fetch().catch(()=>message);
-  const user=resolved.author||message.author||null;
+  if(message.partial && !snapshot) resolved=await message.fetch().catch(()=>message);
+  const user=snapshot?.author||resolved.author||message.author||null;
   if(user?.bot)return;
-  // A single moderator deletion is recorded in the guild audit log. Own-message
-  // deletions may have no audit entry, so fall back to the message author.
+  const content=snapshot?.content??resolved.content??"";
   let deleter=null;
-  for(let attempt=0;attempt<5&&!deleter;attempt++){
+  for(let attempt=0;attempt<8&&!deleter;attempt++){
     try{
-      const logs=await message.guild.fetchAuditLogs({type:AuditLogEvent.MessageDelete,limit:10});
+      const logs=await message.guild.fetchAuditLogs({type:AuditLogEvent.MessageDelete,limit:15});
       const entry=logs.entries
-        .filter(e=>String(e.target?.id||"")===String(user?.id||"")&&Date.now()-e.createdTimestamp<15000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(message.channelId)))
+        .filter(e=>String(e.target?.id||"")===String(user?.id||"")&&Date.now()-e.createdTimestamp<20000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(message.channelId)))
         .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
       deleter=entry?.executor||null;
     }catch(error){console.warn("Message-delete actor lookup failed:",error.message);break;}
-    if(!deleter&&attempt<4)await new Promise(resolve=>setTimeout(resolve,400));
+    if(!deleter&&attempt<7)await new Promise(resolve=>setTimeout(resolve,400));
   }
-  const actor=deleter||user;
-  const deletedBy=deleter?"Deleted by: "+auditMention(deleter):"Deleted by: Message author (no moderator audit entry)";
-  sendAuditLog(message.guild,"messageDelete","Message deleted",deletedBy+"\nAuthor: "+auditMention(user)+"\nChannel: <#"+message.channelId+">\nContent: "+(resolved.content||"Message content unavailable"),0xF17B86,actor,auditAvatar(actor),[actor,user]);
+  const deletedBy=deleter?"Deleted by: "+auditMention(deleter):"Deleted by: Moderator not identified (no matching audit-log entry)";
+  const description=deletedBy+"\\nAuthor: "+auditMention(user)+"\\nChannel: <#"+message.channelId+">\\nContent: "+(content||"Message content unavailable");
+  sendAuditLog(message.guild,"messageDelete","Message deleted",description,0xF17B86,deleter||user,auditAvatar(deleter||user),[deleter,user]);
 });
 client.on("messageUpdate",(oldMessage,newMessage)=>{if(newMessage.guild&&oldMessage.content!==newMessage.content&&!newMessage.author?.bot){const user=newMessage.author;sendAuditLog(newMessage.guild,"messageUpdate","Message edited","Author: "+auditMention(user)+"\nChannel: <#"+newMessage.channelId+">\nBefore:\n"+(oldMessage.content||"Unavailable")+"\nAfter:\n"+(newMessage.content||"Unavailable"),0x5865F2,user,auditAvatar(user),[user]);}});
 client.on("messageDeleteBulk",async(messages,channel)=>{
