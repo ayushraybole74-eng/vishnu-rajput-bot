@@ -592,6 +592,21 @@ client.on("guildMemberAdd", async member => {
   } catch(error) { console.warn("DM Welcome could not be sent:",error.message); }
 });
 client.on("guildMemberUpdate",async(oldMember,newMember)=>{
+  const nicknameChanged=oldMember.nickname!==newMember.nickname;
+  const avatarChanged=oldMember.avatar!==newMember.avatar;
+  const screeningChanged=oldMember.pending!==newMember.pending;
+  const added=newMember.roles.cache.filter(role=>!oldMember.roles.cache.has(role.id));
+  const removed=oldMember.roles.cache.filter(role=>!newMember.roles.cache.has(role.id));
+  const rolesChanged=added.size||removed.size;
+  const nicknameActor=nicknameChanged?await findAuditActor(newMember.guild,AuditLogEvent.MemberUpdate,newMember.id,["nick"]):null;
+  const roleActor=rolesChanged?await findAuditActor(newMember.guild,AuditLogEvent.MemberUpdate,newMember.id,["$add","$remove","roles"]):null;
+  if(nicknameChanged)sendAuditLog(newMember.guild,"memberNickname","Nickname changed","Member: "+auditMention(newMember.user)+"\nBefore: "+(oldMember.nickname||"None")+"\nAfter: "+(newMember.nickname||"None")+"\nChanged by: "+auditMention(nicknameActor),0x5865F2,nicknameActor,auditAvatar(newMember.user),[nicknameActor,newMember.user]);
+  if(avatarChanged)sendAuditLog(newMember.guild,"memberAvatar","Member avatar updated","Member: "+auditMention(newMember.user)+" updated their server avatar.\nChanged by: "+auditMention(newMember.user),0x5865F2,newMember.user,auditAvatar(newMember.user),[newMember.user]);
+  if(screeningChanged)sendAuditLog(newMember.guild,"memberUpdate","Member screening updated","Member: "+auditMention(newMember.user)+" "+(newMember.pending?"entered":"completed")+" membership screening.",0x5865F2,newMember.user,auditAvatar(newMember.user),[newMember.user]);
+  if(rolesChanged)sendAuditLog(newMember.guild,"memberRoleUpdate","Member roles updated","Member: "+auditMention(newMember.user)+"\nAdded: "+(added.map(role=>role.name).join(", ")||"None")+"\nRemoved: "+(removed.map(role=>role.name).join(", ")||"None")+"\nChanged by: "+auditMention(roleActor),0x5865F2,roleActor,auditAvatar(newMember.user),[roleActor,newMember.user]);
+  if(!oldMember.premiumSince&&newMember.premiumSince)sendAuditLog(newMember.guild,"memberBoost","Server boosted","Member: "+auditMention(newMember.user)+" started boosting the server.",0xF47FFF,newMember.user,auditAvatar(newMember.user),[newMember.user]);
+  if(oldMember.premiumSince&&!newMember.premiumSince)sendAuditLog(newMember.guild,"memberUnboost","Boost ended","Member: "+auditMention(newMember.user)+" stopped boosting the server.",0xF17B86,newMember.user,auditAvatar(newMember.user),[newMember.user]);
+});
   if(oldMember.pending&&!newMember.pending){
     await sendConfiguredWelcome(newMember,"screeningCompleted");
   }
