@@ -654,6 +654,26 @@ async function sendAuditLog(guild,eventKey,title,description,color=0x5865F2,acto
   try{let settings=getSettings(guild.id),destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){await refreshSettings();settings=getSettings(guild.id);destinationId=settings.logsEventChannels?.[eventKey]||settings.logsChannelId;}if(!settings.logsEnabled||!destinationId||settings.logsEvents?.[eventKey]===false){console.warn("Audit log skipped: logging disabled, event disabled, or channel missing.",{guildId:guild.id,eventKey,logsEnabled:!!settings.logsEnabled,channelConfigured:!!destinationId,eventEnabled:settings.logsEvents?.[eventKey]!==false});return;}const channel=await guild.channels.fetch(destinationId).catch(error=>{console.warn("Audit log channel fetch failed:",{guildId:guild.id,eventKey,channelId:destinationId,message:error.message});return null;});if(!channel||!channel.isTextBased()){console.warn("Audit log destination is not a text channel:",{guildId:guild.id,eventKey,channelId:destinationId});return;}const actorName=auditName(actor);const baseDescription=String(description||"");const customTemplate=String(settings.logsEventMessages?.[eventKey]||"").trim();const renderedDescription=customTemplate?customTemplate.replace(/\{(title|description|server|actor)\}/gi,(_,key)=>({title,description:baseDescription,server:guild.name,actor:actorName}[key.toLowerCase()]??"")):baseDescription;const embed=new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(settings.logsEmbedColor||"")?settings.logsEmbedColor:color).setTitle(title).setDescription(renderedDescription.slice(0,4000)||"\u200b").setTimestamp().setFooter({text:guild.name});if(actor)embed.setAuthor({name:actorName,iconURL:auditAvatar(actor)||undefined});const actionAvatar=auditAvatar(actor);if(actionAvatar)embed.setThumbnail(actionAvatar);else if(thumbnailUrl)embed.setThumbnail(thumbnailUrl);const allowed=[actor?.id,...targets.map(x=>x?.id)].filter(Boolean);await channel.send({embeds:[embed],allowedMentions:{parse:[],users:allowed}});}catch(error){console.warn("Audit log failed:",error.message);}
 }
 const recentModerationLogs=new Map();
+const recentAuditEntries=new Map();
+function rememberAuditEntry(entry,guild){
+  const targetId=entry?.target?.id||entry?.targetId;
+  if(!guild?.id||!entry?.executor?.id||!targetId)return;
+  const key=String(guild.id)+":"+String(entry.action)+":"+String(targetId);
+  const now=Date.now(),items=(recentAuditEntries.get(key)||[]).filter(item=>now-item.createdTimestamp<60000);
+  if(!items.some(item=>item.id===entry.id))items.unshift(entry);
+  recentAuditEntries.set(key,items.slice(0,8));
+  for(const [savedKey,savedItems] of recentAuditEntries)if(!savedItems.length||now-savedItems[0].createdTimestamp>60000)recentAuditEntries.delete(savedKey);
+}
+function getRecentAuditEntry(guild,type,targetId,matchKeys=[],extraMatch=null){
+  const key=String(guild.id)+":"+String(type)+":"+String(targetId),now=Date.now();
+  return (recentAuditEntries.get(key)||[]).find(entry=>{
+    const age=now-entry.createdTimestamp;
+    if(age < -5000 || age > 45000)return false;
+    if(matchKeys.length&&!entry.changes?.some(change=>matchKeys.includes(change.key)))return false;
+    if(extraMatch&&!extraMatch(entry))return false;
+    return true;
+  })||null;
+}
 function sendModerationLogOnce(guild,eventKey,auditId,title,description,color,actor,thumbnailUrl,targets=[]){
   const key=String(guild.id)+":"+String(eventKey)+":"+String(auditId||"");
   const now=Date.now();
@@ -662,7 +682,28 @@ function sendModerationLogOnce(guild,eventKey,auditId,title,description,color,ac
   recentModerationLogs.set(key,now);
   sendAuditLog(guild,eventKey,title,description,color,actor,thumbnailUrl,targets);
 }
-async function findAuditEntry(guild,type,targetId,matchKeys=[]){for(let attempt=0;attempt<8;attempt++){try{const logs=await guild.fetchAuditLogs({type,limit:15});const entry=logs.entries.filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<30000&&(!matchKeys.length||e.changes?.some(c=>matchKeys.includes(c.key)))).sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];if(entry)return entry;}catch(error){console.warn("Could not read audit actor:",{type,targetId,message:error.message});return null;}if(attempt<7)await new Promise(resolve=>setTimeout(resolve,400));}console.warn("Audit actor unavailable:",{guildId:guild.id,type,targetId});return null;}
+async function findAuditEntry(guild,type,targetId,matchKeys=[],extraMatch=null){
+  const cached=getRecentAuditEntry(guild,type,targetId,matchKeys,extraMatch);
+  if(cached)return cached;
+  for(let attempt=0;attempt<12;attempt++){
+    try{
+      const logs=await guild.fetchAuditLogs({type,limit:25});
+      for(const item of logs.entries.values())rememberAuditEntry(item,guild);
+      const now=Date.now();
+      const entry=logs.entries
+        .filter(e=>e.action===type&&String(e.target?.id||e.targetId||"")===String(targetId)&&now-e.createdTimestamp>=-5000&&now-e.createdTimestamp<=45000&&(!matchKeys.length||e.changes?.some(c=>matchKeys.includes(c.key)))&&(!extraMatch||extraMatch(e))&&e.executor?.id)
+        .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
+      if(entry)return entry;
+    }catch(error){
+      const missingAuditPermission=Number(error?.code)===50013||/missing permissions|missing access/i.test(String(error?.message||""));
+      console.warn("Could not read audit actor:",{guildId:guild.id,type,targetId,reason:missingAuditPermission?"Bot needs View Audit Log permission":error.message});
+      return null;
+    }
+    if(attempt<11)await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  console.warn("Audit actor unavailable after retry:",{guildId:guild.id,type,targetId});
+  return null;
+}
 async function findAuditActor(guild,type,targetId,matchKeys=[]){return (await findAuditEntry(guild,type,targetId,matchKeys))?.executor||null;}
 // Role audit events are logged from guildAuditLogEntryCreate below so the executor comes directly from the event.
 client.on("guildUpdate",async(oldGuild,newGuild)=>{const changes=[];for(const [key,label] of [["name","Server name"],["description","Description"],["verificationLevel","Verification level"],["explicitContentFilter","Content filter"],["preferredLocale","Preferred locale"],["icon","Server icon"],["banner","Banner"]])if(oldGuild[key]!==newGuild[key])changes.push(label+" changed");if(changes.length){const actor=await findAuditActor(newGuild,AuditLogEvent.GuildUpdate,newGuild.id);sendAuditLog(newGuild,"serverUpdate","Server updated",changes.join("\n")+"\nChanged by: "+auditMention(actor),0x5865F2,actor,newGuild.iconURL?.({size:128})||auditAvatar(actor));}});
@@ -690,11 +731,15 @@ async function findVoiceAction(guild,targetId,key,newValue){
   // boolean values defensively across discord.js/API representations.
   for(let attempt=0;attempt<15;attempt++){
     try{
+      const cached=getRecentAuditEntry(guild,AuditLogEvent.MemberUpdate,targetId,[key],entry=>entry.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue||String(change.new)===String(newValue))));
+      if(cached?.executor)return cached;
       const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MemberUpdate,limit:25});
+      for(const item of logs.entries.values())rememberAuditEntry(item,guild);
+      const now=Date.now();
       const entry=logs.entries
-        .filter(e=>String(e.target?.id||"")===String(targetId)&&Date.now()-e.createdTimestamp<30000&&e.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue||String(change.new)===String(newValue))))
+        .filter(e=>e.action===AuditLogEvent.MemberUpdate&&String(e.target?.id||e.targetId||"")===String(targetId)&&now-e.createdTimestamp>=-5000&&now-e.createdTimestamp<=45000&&e.changes?.some(change=>change.key===key&&(newValue===undefined||change.new===newValue||String(change.new)===String(newValue)))&&e.executor?.id)
         .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
-      if(entry?.executor)return entry;
+      if(entry)return entry;
     }catch(error){console.warn("Voice audit lookup failed:",error.message);}
     if(attempt<14)await new Promise(resolve=>setTimeout(resolve,500));
   }
@@ -749,6 +794,7 @@ client.on("guildBanRemove",async ban=>{
   sendModerationLogOnce(ban.guild,"memberUnban","ban-remove:"+ban.user.id,"Member unbanned",(actor?"Moderator: "+auditMention(actor)+" unbanned ":"Moderator unavailable; unbanned ")+auditMention(ban.user)+"\nMember: "+auditMention(ban.user)+"\nReason: "+(entry?.reason||"No reason provided."),0x42C99A,actor||null,auditAvatar(ban.user),[actor,ban.user]);
 });
 client.on("guildAuditLogEntryCreate",async(entry,guild)=>{
+  rememberAuditEntry(entry,guild);
   const target=entry.target,actor=entry.executor,reason=entry.reason||"No reason provided",targetId=target?.id||entry.targetId,targetMember=targetId?await guild.members.fetch(targetId).catch(()=>null):null,targetText=targetMember?auditMention(targetMember.user):targetId?"<@"+targetId+">":"Unknown";
   if(entry.action===AuditLogEvent.RoleCreate){
     const roleId=String(targetId||"");
@@ -805,10 +851,13 @@ client.on("messageDelete",async message=>{
   let deleter=null;
   for(let attempt=0;attempt<8&&!deleter;attempt++){
     try{
-      const logs=await guild.fetchAuditLogs({type:AuditLogEvent.MessageDelete,limit:15});
-      const entry=logs.entries
-        .filter(e=>String(e.target?.id||"")===String(user?.id||"")&&Date.now()-e.createdTimestamp<20000&&(!e.extra?.channel?.id||String(e.extra.channel.id)===String(message.channelId)))
-        .sort((a,b)=>b.createdTimestamp-a.createdTimestamp)[0];
+      const entry=await findAuditEntry(
+        guild,
+        AuditLogEvent.MessageDelete,
+        user?.id,
+        [],
+        auditEntry=>!auditEntry.extra?.channel?.id||String(auditEntry.extra.channel.id)===String(message.channelId||resolved.channelId)
+      );
       deleter=entry?.executor||null;
     }catch(error){console.warn("Message-delete actor lookup failed:",error.message);break;}
     if(!deleter&&attempt<7)await new Promise(resolve=>setTimeout(resolve,400));
@@ -1284,6 +1333,11 @@ client.once("ready", () => {
   discordStartupState = "ready";
   discordRetryAfter = null;
   console.log(`Vishnu Rajput Bot online: ${client.user.tag}`);
+  for(const guild of client.guilds.cache.values()){
+    const me=guild.members.me;
+    const canReadAudit=!!me?.permissions?.has("ViewAuditLog");
+    console.log("Audit-log permission diagnostic:",{guildId:guild.id,guildName:guild.name,viewAuditLog:canReadAudit});
+  }
 });
 
 startDiscordGateway().catch(error => {
